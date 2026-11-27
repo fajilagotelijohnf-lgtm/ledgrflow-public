@@ -1,0 +1,1096 @@
+    {% extends "layout.html" %}
+    {% block content %}
+
+    {# ── PREMIUM IN-APP SPOTLIGHT TOUR ── #}
+    {% if not onboarded %}
+    <div id="tourBlocker" style="position:fixed; inset:0; z-index:8999; cursor:pointer;" onclick="nextTourStep()"></div>
+    <div id="tourSpotlight" style="position:fixed; z-index:9000; border-radius:18px; box-shadow: 0 0 0 9999px rgba(15,23,42,0.85); pointer-events:none; transition:all 0.5s cubic-bezier(0.25, 1, 0.5, 1); opacity:0;"></div>
+
+    <div id="tourTooltip" class="ff-card" style="position:fixed; z-index:9001; width:90%; max-width:360px; padding:24px; transition:all 0.4s cubic-bezier(0.25, 1, 0.5, 1); opacity:0; pointer-events:auto; box-shadow:0 24px 48px rgba(0,0,0,0.4); text-align:left; left:0; right:0; margin:0 auto; display:flex; flex-direction:column;">
+        <div style="font-size:12px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:1px; margin-bottom:14px;" id="tourStepCounter"></div>
+        <div id="tourTitle" style="font-weight:700; font-size:18px; color:var(--text); margin-bottom:12px; display:flex; align-items:center; gap:12px;"></div>
+        <div id="tourText" style="font-size:14px; color:var(--muted); line-height:1.6; margin-bottom:28px;"></div>
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+            <div id="tourDots" style="display:flex; gap:6px;"></div>
+            <div style="display:flex; gap:8px;">
+                <button onclick="closeTour()" style="background:none; border:none; color:var(--muted); font-size:13px; font-weight:700; padding:8px; cursor:pointer;">Skip</button>
+                <button id="tourNextBtn" class="btn-primary" style="padding:10px 20px; min-height:auto; font-size:13px; border-radius:12px; box-shadow:0 4px 12px rgba(2,132,199,0.3);" onclick="nextTourStep()">Next</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    var tourSteps = [
+        { centered: true, icon: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v20"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>', title: "Welcome to LedgrFlow!", text: "Let's take a quick interactive tour to help you get started. We'll show you exactly where to find everything you need to manage your money." },
+        { target: ".hero-card", icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M12 12h.01"/><path d="M17 12h.01"/><path d="M7 12h.01"/></svg>', title: "Total Balance", text: "This is your command center. It shows your combined cash and bank balances. It updates instantly whenever you log a transaction." },
+        { target: "a.nav-item[href='/record'], a.side-cta", icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>', title: "Quick Record", text: "Tap this main button to quickly log your daily Expenses, Income, or seamlessly Transfer funds between your accounts." },
+        { target: "a.nav-item[href='/obligations'], a.side-link[href='/obligations']", icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>', title: "Bills & Debts", text: "Never miss a due date. Track your monthly bills, subscriptions, and personal debts here. We'll notify you before they're due." },
+        { target: "a.nav-item[href='/budgets'], a.side-link[href='/budgets']", icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>', title: "Budgets & Goals", text: "Take control of your spending. Set monthly limits per category and create savings goals for your dream purchases." },
+        { target: "a.hdr-btn[href='/analytics'], a.side-link[href='/analytics']", icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/><line x1="2" y1="20" x2="22" y2="20"/></svg>', title: "Smart Analytics", text: "Get deep insights into your financial health. View beautiful charts of your spending trends, category breakdowns, and savings rate." },
+        { centered: true, icon: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>', title: "You're All Set!", text: "That's it! Explore the app, tweak your settings, and start taking control of your money today." }
+    ];
+    var currentTour = 0;
+
+    function runTour() {
+        var spotlight = document.getElementById('tourSpotlight');
+        var tooltip = document.getElementById('tourTooltip');
+        if(!spotlight || !tooltip) return;
+
+        if (currentTour >= tourSteps.length) {
+            closeTour(); return;
+        }
+
+        var step = tourSteps[currentTour];
+
+        document.getElementById('tourStepCounter').textContent = `Step ${currentTour + 1} of ${tourSteps.length}`;
+        document.getElementById('tourTitle').innerHTML = '<div style="background:rgba(2,132,199,0.1); padding:8px; border-radius:12px; color:var(--blue); display:flex; align-items:center; justify-content:center;">' + step.icon + '</div>' + '<div>' + step.title + '</div>';
+        document.getElementById('tourText').textContent = step.text;
+        document.getElementById('tourNextBtn').textContent = currentTour === tourSteps.length - 1 ? "Get Started" : "Next";
+
+        document.getElementById('tourDots').innerHTML = tourSteps.map(function(_, i) {
+            return `<div style="width:${i===currentTour?'20px':'8px'}; height:8px; border-radius:8px; background:${i===currentTour?'var(--blue)':'var(--border)'}; transition:all 0.4s ease;"></div>`;
+        }).join('');
+
+        tooltip.style.opacity = '0';
+        spotlight.style.opacity = '0';
+
+        setTimeout(function() {
+            if (step.centered) {
+                spotlight.style.width = '0px';
+                spotlight.style.height = '0px';
+                tooltip.style.top = '50%';
+                tooltip.style.bottom = 'auto';
+                tooltip.style.transform = 'translateY(-50%)';
+                tooltip.style.opacity = '1';
+            } else {
+                // Each step lists the phone control and its sidebar twin; point at
+                // whichever one this screen size is actually showing.
+                var targetEl = Array.prototype.find.call(document.querySelectorAll(step.target), function (el) {
+                    return el.getClientRects().length > 0;
+                });
+                if (targetEl) {
+                    targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    setTimeout(function() {
+                        var rect = targetEl.getBoundingClientRect();
+                        var pad = 8;
+                        spotlight.style.top = (rect.top - pad) + 'px';
+                        spotlight.style.left = (rect.left - pad) + 'px';
+                        spotlight.style.width = (rect.width + pad*2) + 'px';
+                        spotlight.style.height = (rect.height + pad*2) + 'px';
+                        spotlight.style.opacity = '1';
+
+                        if (rect.top < window.innerHeight / 2) {
+                            tooltip.style.top = 'auto';
+                            tooltip.style.bottom = '30px';
+                            tooltip.style.transform = 'none';
+                        } else {
+                            tooltip.style.bottom = 'auto';
+                            tooltip.style.top = '80px';
+                            tooltip.style.transform = 'none';
+                        }
+                        tooltip.style.opacity = '1';
+                    }, 350);
+                } else {
+                    nextTourStep();
+                }
+            }
+        }, 150);
+    }
+
+    function nextTourStep() { currentTour++; runTour(); }
+    function closeTour() {
+        var blocker = document.getElementById('tourBlocker');
+        var spotlight = document.getElementById('tourSpotlight');
+        var tooltip = document.getElementById('tourTooltip');
+
+        if(blocker) blocker.remove();
+        if(spotlight) spotlight.remove();
+        if(tooltip) tooltip.remove();
+
+        fetch('/complete_onboarding', { method: 'POST' }).catch(function(){});
+    }
+
+    function initDashboardTour() {
+        setTimeout(runTour, 500);
+    }
+    initDashboardTour();
+    </script>
+    {% endif %}
+
+    {# ── GREETING: Philippine time, from the server and again from the script.
+       The script exists because the service worker can serve this page from
+       its cache hours later; it re-reads the clock but pins it to Manila. It
+       used to take the DEVICE's hour and date, so a phone set to Honolulu said
+       "Monday" above a record dated Tuesday. ── #}
+    <div class="greet-row">
+      <div id="greetText" data-name="{{ greet_name }}">Hi {{ greet_name }}, {{ greet_text }}!</div>
+      <div id="greetDate">{{ greet_date }}</div>
+    </div>
+    <script>
+    (function () {
+      var el = document.getElementById('greetText');
+      if (!el) return;
+      try {
+        var now = new Date();
+        var h = Number(new Intl.DateTimeFormat('en-US', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Asia/Manila' }).format(now));
+        if (isNaN(h)) return;
+        var part = h >= 5 && h < 12 ? 'Good Morning' : h >= 12 && h < 18 ? 'Good Afternoon' : 'Good Evening';
+        el.textContent = 'Hi ' + el.dataset.name + ', ' + part + '!';
+        var d = document.getElementById('greetDate');
+        if (d) d.textContent = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'Asia/Manila' });
+      } catch (e) { /* no Intl time zones: keep what the server rendered */ }
+    })();
+    </script>
+
+    {# Computer: two columns. The DOM order is main, side, main so the phone
+       (one column, plain block flow) keeps budget between accounts and
+       recent activity, exactly as before. See .dash-grid in custom.css. #}
+    <div class="dash-grid">
+    <div class="dash-main">
+
+    {# ── HERO ── #}
+    <div class="hero-card mb-3">
+      <div class="hero-lbl">Available Money</div>
+      <div class="hero-amt">{{ current_user.currency }} {{ "{:,.2f}".format(total_cash) }}</div>
+
+      <div class="hero-net" style="margin-top: 16px; font-size:12px; opacity: 0.85; border-top: 1px solid rgba(255,255,255,0.2); padding-top: 12px; display: flex; justify-content: space-between; align-items: center; background: transparent;">
+        <span>Total with Receivables:</span>
+        <span style="font-weight: 700; font-size: 13px;">{{ current_user.currency }} {{ "{:,.2f}".format(total_expected) }}</span>
+      </div>
+      <div class="hero-net" style="margin-top: 2px; padding-top: 0px; padding-bottom: 0px; font-size:12px; opacity: 0.85; display: flex; justify-content: space-between; align-items: center; background: transparent;">
+        <span>Total with Receivables & Savings:</span>
+        <span style="font-weight:700; font-size: 13px; color:#fff;">{{ current_user.currency }} {{ "{:,.2f}".format(total_expected + (total_savings | default(0))) }}</span>
+      </div>
+    </div>
+
+    {# ── ACCOUNTS ── #}
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <div class="sec-title m-0" style="line-height:1; display:flex; align-items:center;">My Accounts</div>
+    </div>
+
+    <div id="addAcctForm" style="display:none" class="form-sec mb-3">
+      <form action="{{ url_for('add_account') }}" method="POST">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="account_type" id="addAcctType" value="regular">
+        <div class="seg-choice mb-2" id="addTypePicker">
+          <button type="button" class="seg-opt active" data-type="regular" onclick="pickAddType('regular')">Cash, bank or e-wallet</button>
+          <button type="button" class="seg-opt" data-type="credit" onclick="pickAddType('credit')">Credit card</button>
+        </div>
+        <div class="mb-2" id="addPresetRow">
+          <select id="addAcctPreset" class="ff-input m-0" onchange="applyAcctPreset(this)" style="font-size:13px">
+            <option value="">Choose a bank or e-wallet</option>
+            {% for group, items in account_presets %}
+            <optgroup label="{{ group }}">
+              {% for _g, pname, pcolor, prate, pfreq in items %}
+              <option value="{{ pname }}" data-name="{{ pname }}" data-color="{{ pcolor }}" data-rate="{{ '%g' | format(prate) }}" data-freq="{{ pfreq }}">{{ pname }}{% if prate %} ({{ '%g' | format(prate) }}% p.a.){% endif %}</option>
+              {% endfor %}
+            </optgroup>
+            {% endfor %}
+            <option value="__other">Other (enter manually)</option>
+          </select>
+        </div>
+        <div class="mb-2"><input type="text" name="name" id="addAcctName" class="ff-input m-0" placeholder="Account Name (e.g. MariBank)" maxlength="40" required></div>
+        <div class="mb-2">
+          <label style="font-size:12px;font-weight:700;color:var(--muted);margin-bottom:6px;display:block">Account Color</label>
+          <input type="hidden" name="color" id="addAcctColorVal" value="#0284c7">
+          <div class="color-scroll" id="addColorPicker">
+            <div class="color-swatch active" style="background:#0284c7" data-hex="#0284c7" onclick="pickAddColor(this, '#0284c7')"></div>
+            <div class="color-swatch" style="background:#16a34a" data-hex="#16a34a" onclick="pickAddColor(this, '#16a34a')"></div>
+            <div class="color-swatch" style="background:#dc2626" data-hex="#dc2626" onclick="pickAddColor(this, '#dc2626')"></div>
+            <div class="color-swatch" style="background:#d97706" data-hex="#d97706" onclick="pickAddColor(this, '#d97706')"></div>
+            <div class="color-swatch" style="background:#7c3aed" data-hex="#7c3aed" onclick="pickAddColor(this, '#7c3aed')"></div>
+            <div class="color-swatch" style="background:#db2777" data-hex="#db2777" onclick="pickAddColor(this, '#db2777')"></div>
+            <div class="color-swatch" style="background:#7b2d8b" data-hex="#7b2d8b" onclick="pickAddColor(this, '#7b2d8b')"></div>
+            <div class="color-swatch" style="background:#0f172a" data-hex="#0f172a" onclick="pickAddColor(this, '#0f172a')"></div>
+            <div class="color-swatch custom-color-btn" style="background:conic-gradient(from 90deg, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000);" onclick="openCustomColor('add')">
+              <div class="inner-dot" style="background:var(--surface);width:14px;height:14px;border-radius:50%;box-shadow:var(--sh1);transition:background 0.2s;"></div>
+            </div>
+          </div>
+        </div>
+        {# Credit card fields. Hidden, not disabled: a regular account simply
+           ignores them on the server. #}
+        <div id="addCardFields" style="display:none">
+          <label class="mini-label" for="addCardLimit">Credit limit</label>
+          <div class="amt-wrap mb-2">
+            <span class="amt-prefix" style="font-size:14px">{{ current_user.currency }}</span>
+            <input type="text" inputmode="decimal" name="credit_limit" id="addCardLimit" class="ff-input m-0" placeholder="0.00" style="padding-left:30px;font-size:14px">
+          </div>
+          <div class="row g-2 mb-2">
+            <div class="col-6">
+              <label class="mini-label" for="addCardStmt">Statement (cut-off) day</label>
+              <input type="number" inputmode="numeric" min="1" max="31" name="statement_day" id="addCardStmt" class="ff-input m-0" placeholder="1-31" style="font-size:14px">
+            </div>
+            <div class="col-6">
+              <label class="mini-label" for="addCardDue">Payment due day</label>
+              <input type="number" inputmode="numeric" min="1" max="31" name="due_day" id="addCardDue" class="ff-input m-0" placeholder="1-31" style="font-size:14px">
+            </div>
+          </div>
+          <label class="mini-label" for="addCardOwed">Amount you owe now (optional)</label>
+          <div class="amt-wrap mb-1">
+            <span class="amt-prefix" style="font-size:14px">{{ current_user.currency }}</span>
+            <input type="text" inputmode="decimal" name="opening_owed" id="addCardOwed" class="ff-input m-0" placeholder="0.00" style="padding-left:30px;font-size:14px">
+          </div>
+          <div style="font-size:12px;color:var(--muted);line-height:1.4">What you already owe is not counted as spending. Days are of the month; in a shorter month the last day is used.</div>
+        </div>
+        <div class="row g-2 align-items-center" id="addInterestRow">
+          <div class="col-5">
+            <div class="amt-wrap m-0">
+              <span class="amt-prefix" style="font-size:14px; right:12px; left:auto; color:var(--text);">%</span>
+              <input type="text" inputmode="decimal" name="interest_rate" id="addAcctRate" class="ff-input m-0" placeholder="Rate (p.a.)" style="padding-right:30px; font-size:13px;">
+            </div>
+          </div>
+          <div class="col-7">
+            <input type="hidden" name="interest_freq" id="addAcctFreqVal" value="None">
+            <div class="d-flex gap-1" style="overflow-x:auto; padding-bottom:2px;" id="addFreqPicker">
+              <div class="pill active" style="cursor:pointer;font-size:12px;padding:6px 10px;background:var(--blue-solid);color:#fff" onclick="pickAddFreq(this, 'None')">None</div>
+              <div class="pill" style="cursor:pointer;font-size:12px;padding:6px 10px;background:var(--surface2);border:1px solid var(--border)" onclick="pickAddFreq(this, 'Daily')">Daily</div>
+              <div class="pill" style="cursor:pointer;font-size:12px;padding:6px 10px;background:var(--surface2);border:1px solid var(--border)" onclick="pickAddFreq(this, 'Monthly')">Monthly</div>
+            </div>
+          </div>
+        </div>
+        <div id="addAcctRateNote" style="display:none;font-size:12px;color:var(--muted);margin-top:6px;line-height:1.4">Base rate as of {{ rates_as_of }}. Check your bank's app for the current rate; you can change it here. The 20% tax on interest is deducted automatically.</div>
+        <button type="submit" class="btn-primary mt-2 w-100" style="padding:11px;font-size:13px; min-height:44px;">Save Account</button>
+      </form>
+    </div>
+
+    <div class="row g-2 mb-2" id="acctGrid">
+      {% for acct in accounts %}
+      {% set card = cards.get(acct.id) %}
+      {% if card %}
+      {# Credit card: a full-width tile. The balance column is what is owed
+         (stored negative), so it is never printed raw. #}
+      <div class="col-12 acct-credit-col" data-id="{{ acct.id }}" data-fix-url="{{ url_for('fix_balance', aid=acct.id) }}" data-name="{{ acct.name }}" data-balance="{{ '%.2f' | format(acct.balance or 0) }}" data-card="{{ '1' if card else '0' }}">
+        <div class="acct-card acct-credit {% if not acct.is_visible %}hidden-acct{% endif %}">
+          <div class="acct-credit-head">
+            <div class="acct-avatar" style="background:{{ acct.color or '#0284c7' }}">
+              {{ acct.name[0].upper() }}
+            </div>
+            <div class="acct-credit-id">
+              <div class="acct-name">{{ acct.name }}</div>
+              <div class="acct-credit-tag">Credit card</div>
+            </div>
+            <div class="acct-credit-owe">
+              {% if card.overpaid %}
+              <div class="acct-credit-lbl">Overpaid by</div>
+              <div class="acct-bal">{{ current_user.currency }}{{ "{:,.2f}".format(card.overpaid) }}</div>
+              {% else %}
+              <div class="acct-credit-lbl">You owe</div>
+              <div class="acct-bal">{{ current_user.currency }}{{ "{:,.2f}".format(card.owed) }}</div>
+              {% endif %}
+            </div>
+          </div>
+          <div class="credit-bar"><div class="credit-bar-fill{% if card.used_pct >= 90 %} high{% endif %}" style="width:{{ card.used_pct }}%"></div></div>
+          <div class="acct-credit-meta">
+            <span>{{ current_user.currency }}{{ "{:,.2f}".format(card.available) }} available of {{ current_user.currency }}{{ "{:,.2f}".format(card.limit) }}</span>
+            {% if card.statement %}
+            <span class="acct-credit-stmt{% if card.statement.due_status == 'overdue' %} overdue{% endif %}">Statement {{ current_user.currency }}{{ "{:,.2f}".format(card.statement.amount) }} · due {{ card.statement.due_display }}</span>
+            {% endif %}
+          </div>
+          <button class="acct-toggle" onpointerdown="acctMenu(event, {{ acct.id }}, {{ '1' if acct.is_visible else '0' }}, '{{ acct.color }}', '0', 'None', 'credit', '{{ '%.2f' | format(acct.credit_limit or 0) }}', {{ acct.statement_day or 0 }}, {{ acct.due_day or 0 }})">⋯</button>
+        </div>
+      </div>
+      {% else %}
+      <div class="col-4" data-id="{{ acct.id }}" data-fix-url="{{ url_for('fix_balance', aid=acct.id) }}" data-name="{{ acct.name }}" data-balance="{{ '%.2f' | format(acct.balance or 0) }}" data-card="{{ '1' if card else '0' }}">
+        <div class="acct-card {% if not acct.is_visible %}hidden-acct{% endif %}">
+          <div class="acct-avatar" style="background:{{ acct.color or '#0284c7' }}">
+            {{ acct.name[0].upper() }}
+          </div>
+          <div class="acct-name">{{ acct.name }}</div>
+          <div class="acct-bal">{{ current_user.currency }}{{ "{:,.2f}".format(acct.balance) }}</div>
+          <button class="acct-toggle" onpointerdown="acctMenu(event, {{ acct.id }}, {{ '1' if acct.is_visible else '0' }}, '{{ acct.color }}', '{{ acct.interest_rate or 0 }}', '{{ acct.interest_freq or 'None' }}')">⋯</button>
+        </div>
+      </div>
+      {% endif %}
+      {% endfor %}
+    </div>
+
+    <div id="acctMenuPop" style="display:none;position:fixed;z-index:500;background:var(--surface);border-radius:16px;box-shadow:var(--sh3);border:1px solid var(--border);padding:12px;min-width:220px;max-width:260px;">
+      <form id="acctEditForm" method="POST">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <span style="font-size:13px;font-weight:700;color:var(--text)">Edit Account</span>
+        </div>
+
+        <input type="hidden" name="color" id="acctColorInput">
+        <div class="color-scroll mb-3" id="editColorPicker" style="margin-top:8px;">
+            <div class="color-swatch" style="background:#0284c7" data-hex="#0284c7" onclick="pickEditColor(this, '#0284c7')"></div>
+            <div class="color-swatch" style="background:#16a34a" data-hex="#16a34a" onclick="pickEditColor(this, '#16a34a')"></div>
+            <div class="color-swatch" style="background:#dc2626" data-hex="#dc2626" onclick="pickEditColor(this, '#dc2626')"></div>
+            <div class="color-swatch" style="background:#d97706" data-hex="#d97706" onclick="pickEditColor(this, '#d97706')"></div>
+            <div class="color-swatch" style="background:#ea580c" data-hex="#ea580c" onclick="pickEditColor(this, '#ea580c')"></div>
+            <div class="color-swatch" style="background:#e11d48" data-hex="#e11d48" onclick="pickEditColor(this, '#e11d48')"></div>
+            <div class="color-swatch" style="background:#db2777" data-hex="#db2777" onclick="pickEditColor(this, '#db2777')"></div>
+            <div class="color-swatch" style="background:#7c3aed" data-hex="#7c3aed" onclick="pickEditColor(this, '#7c3aed')"></div>
+            <div class="color-swatch" style="background:#7b2d8b" data-hex="#7b2d8b" onclick="pickEditColor(this, '#7b2d8b')"></div>
+            <div class="color-swatch" style="background:#4f46e5" data-hex="#4f46e5" onclick="pickEditColor(this, '#4f46e5')"></div>
+            <div class="color-swatch" style="background:#0891b2" data-hex="#0891b2" onclick="pickEditColor(this, '#0891b2')"></div>
+            <div class="color-swatch" style="background:#0d9488" data-hex="#0d9488" onclick="pickEditColor(this, '#0d9488')"></div>
+            <div class="color-swatch" style="background:#475569" data-hex="#475569" onclick="pickEditColor(this, '#475569')"></div>
+            <div class="color-swatch" style="background:#0f172a" data-hex="#0f172a" onclick="pickEditColor(this, '#0f172a')"></div>
+            <div class="color-swatch custom-color-btn" style="background:conic-gradient(from 90deg, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000);" onclick="openCustomColor('edit')">
+              <div class="inner-dot" style="background:var(--surface);width:14px;height:14px;border-radius:50%;box-shadow:var(--sh1);transition:background 0.2s;"></div>
+            </div>
+        </div>
+
+        <div id="acctCardFields" style="display:none" class="mb-2">
+          <label class="mini-label" for="acctLimitInput">Credit limit</label>
+          <div class="amt-wrap mb-2">
+            <span class="amt-prefix" style="font-size:12px">{{ current_user.currency }}</span>
+            <input type="text" inputmode="decimal" name="credit_limit" id="acctLimitInput" class="ff-input m-0" style="padding-left:26px;font-size:13px;min-height:36px;">
+          </div>
+          <div class="d-flex gap-2">
+            <div style="flex:1">
+              <label class="mini-label" for="acctStmtInput">Statement day</label>
+              <input type="number" inputmode="numeric" min="1" max="31" name="statement_day" id="acctStmtInput" class="ff-input m-0" placeholder="1-31" style="font-size:13px;min-height:36px;padding:6px 10px;">
+            </div>
+            <div style="flex:1">
+              <label class="mini-label" for="acctDueInput">Due day</label>
+              <input type="number" inputmode="numeric" min="1" max="31" name="due_day" id="acctDueInput" class="ff-input m-0" placeholder="1-31" style="font-size:13px;min-height:36px;padding:6px 10px;">
+            </div>
+          </div>
+        </div>
+        <div class="d-flex gap-2 align-items-center mb-2" id="acctInterestRow">
+          <div class="amt-wrap m-0" style="width: 70px; flex-shrink:0;">
+            <span class="amt-prefix" style="font-size:12px; right:10px; left:auto;">%</span>
+            <input type="text" inputmode="decimal" name="interest_rate" id="acctRateInput" class="ff-input m-0" placeholder="Rate" style="padding-right:24px; font-size:12px; min-height:36px; padding:6px 10px; text-align:center;">
+          </div>
+          <div style="flex:1; overflow-x:auto; padding-bottom:2px;">
+            <input type="hidden" name="interest_freq" id="acctFreqInput" value="None">
+            <div class="d-flex gap-1" id="editFreqPicker">
+              <div class="pill active" style="cursor:pointer;font-size:11px;padding:6px 8px;background:var(--blue-solid);color:#fff" onclick="pickEditFreq(this, 'None')">None</div>
+              <div class="pill" style="cursor:pointer;font-size:11px;padding:6px 8px;background:var(--surface2);border:1px solid var(--border)" onclick="pickEditFreq(this, 'Daily')">Daily</div>
+              <div class="pill" style="cursor:pointer;font-size:11px;padding:6px 8px;background:var(--surface2);border:1px solid var(--border)" onclick="pickEditFreq(this, 'Monthly')">Monthly</div>
+            </div>
+          </div>
+        </div>
+        <button type="submit" class="btn-primary btn-sm w-100 mb-2" style="min-height:36px;font-size:12px;padding:8px;">Save Changes</button>
+      </form>
+      <form id="acctToggleForm" method="POST">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" style="width:100%;padding:8px 10px;border:none;background:var(--surface2);text-align:center;font-size:12px;font-weight:700;cursor:pointer;color:var(--text);border-radius:8px;font-family:var(--font);margin-bottom:6px;" id="acctToggleBtn"></button></form>
+      <button type="button" id="fixBalBtn" class="acct-pop-btn">Fix Balance</button>
+      <button id="delAcctBtn" style="width:100%;padding:8px 10px;border:none;background:rgba(220,38,38,.08);text-align:center;font-size:12px;font-weight:700;cursor:pointer;color:var(--red);border-radius:8px;font-family:var(--font)">Delete</button>
+    </div>
+
+    <div id="delAcctModal" class="onboarding-overlay" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.85);z-index:9000;align-items:center;justify-content:center;backdrop-filter:blur(4px);">
+      <div class="ff-card" style="margin:20px;padding:24px;width:100%;max-width:300px;border-radius:24px;text-align:center;box-shadow:var(--sh3);">
+        <div style="margin-bottom:16px;color:var(--red);display:flex;justify-content:center;"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></div>
+        <div style="font-weight:700;font-size:16px;margin-bottom:8px">Delete Account?</div>
+        <div style="font-size:13px;color:var(--muted);margin-bottom:20px">Only accounts with exactly {{ current_user.currency }}0 balance can be deleted. This also permanently deletes every transaction recorded against it. This action cannot be undone.</div>
+        <div class="d-flex gap-2">
+          <button class="btn-outline" style="flex:1;min-height:48px" onclick="document.getElementById('delAcctModal').style.display='none'">Cancel</button>
+          <form id="realAcctDeleteForm" method="POST" style="flex:1">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" style="width:100%;min-height:48px;border:none;border-radius:var(--ri);background:var(--red);color:#fff;font-weight:700;font-size:14px;cursor:pointer;font-family:var(--font)">Delete</button>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    {# ── FIX BALANCE: one sheet, filled from the tapped account's tile.
+       The form's action comes from the tile's data-fix-url. ── #}
+    <div id="fixBalModal" class="onboarding-overlay" style="display:none;z-index:9000;align-items:flex-end;" onclick="if(event.target===this)closeFixBal()">
+      <div class="onboarding-sheet fix-sheet" role="dialog" aria-modal="true" aria-labelledby="fixBalTitle">
+        <form id="fixBalForm" method="POST" onsubmit="return submitFixBal(this)">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="fix-eyebrow" id="fixBalTitle">Fix Balance</div>
+          <div class="fix-name" id="fixBalName"></div>
+          <div class="fix-says" id="fixBalSays"></div>
+          <label class="mini-label" for="fixBalInput" id="fixBalLabel">Real balance</label>
+          <div class="amt-wrap">
+            <span class="amt-prefix">{{ current_user.currency }}</span>
+            <input type="text" inputmode="decimal" name="actual_balance" id="fixBalInput" class="ff-input amt-input m-0" placeholder="0.00" autocomplete="off" required oninput="updateFixBal()">
+          </div>
+          <div class="fix-diff" id="fixBalDiff" aria-live="polite"></div>
+          <div class="fix-hint">The difference is saved in History as a Balance Adjustment. Delete it there to undo.</div>
+          <div class="d-flex gap-2">
+            <button type="button" class="btn-outline" style="flex:1" onclick="closeFixBal()">Cancel</button>
+            <button type="submit" class="btn-primary" style="flex:1" id="fixBalSave">Save</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div id="customColorModal" class="onboarding-overlay" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.85);z-index:9999;align-items:flex-end;justify-content:center;backdrop-filter:blur(4px);">
+      <div class="onboarding-sheet" style="padding:28px 24px;text-align:center;">
+        <h5 style="font-weight:700;margin-bottom:24px;">Custom Color</h5>
+
+        <div style="display:flex;align-items:center;justify-content:center;gap:20px;margin-bottom:28px;">
+          <div id="customColorPreview" style="width:56px;height:56px;border-radius:50%;background:#0284c7;box-shadow:var(--sh2);border:4px solid var(--surface);"></div>
+          <div class="amt-wrap m-0" style="width:130px;">
+            <span class="amt-prefix" style="left:12px;color:var(--text);">#</span>
+            <input type="text" id="customHexInput" class="ff-input m-0" value="0284C7" maxlength="6" style="padding-left:30px;font-family:monospace;font-weight:700;font-size:16px;text-align:center;text-transform:uppercase;" oninput="updateColorFromHex()">
+          </div>
+        </div>
+
+        <div style="margin-bottom:32px;text-align:left;">
+          <label style="font-size:12px;font-weight:700;color:var(--muted);margin-bottom:12px;display:block;">Slide to Change Color Hue</label>
+          <input type="range" id="hueSlider" min="0" max="360" value="200" style="width:100%;" oninput="updateColorFromHue()">
+        </div>
+
+        <div class="d-flex gap-2">
+          <button class="btn-outline" style="flex:1;" onclick="document.getElementById('customColorModal').style.display='none'">Cancel</button>
+          <button class="btn-primary" style="flex:1;" onclick="applyCustomColor()">Apply Color</button>
+        </div>
+      </div>
+    </div>
+
+    </div>{# /dash-main (hero + accounts) #}
+
+    {# ── BUDGETS SNAPSHOT ── #}
+    <div class="dash-side">
+    {% if budget_data %}
+    <div class="sec-title">This Month's Budget</div>
+    <div class="ff-card mb-3">
+      <div class="ff-card-body" style="padding:12px 16px">
+        {% for b in budget_data %}
+        <div style="margin-bottom:12px">
+          <div class="d-flex justify-content-between" style="font-size:13px;font-weight:600">
+            <span>{{ b.name }}</span>
+            <span style="color:{{ 'var(--red)' if b.pct>=100 else 'var(--muted)' }}">{{ current_user.currency }}{{ "{:,.2f}".format(b.spent) }} / {{ current_user.currency }}{{ "{:,.2f}".format(b.budget) }}</span>
+          </div>
+          <div class="budget-bar-wrap">
+            <div class="budget-bar {{ 'over' if b.pct>=100 else 'warn' if b.pct>=80 else 'ok' }}" style="width:{{ b.pct }}%"></div>
+          </div>
+        </div>
+        {% endfor %}
+        <a href="{{ url_for('budgets') }}" style="font-size:12px;color:var(--blue);font-weight:700;text-decoration:none">Manage Budgets →</a>
+      </div>
+    </div>
+    {% else %}
+    {# Computer only: the side column would otherwise be an empty gap. #}
+    <div class="dash-side-empty">
+      <div class="sec-title">This Month's Budget</div>
+      <div class="ff-card mb-3">
+        <div class="ff-card-body" style="padding:18px 16px">
+          <div style="font-size:14px;font-weight:600;margin-bottom:4px">No budgets yet</div>
+          <div style="font-size:13px;color:var(--muted);margin-bottom:12px">Set a monthly limit per category and see here how much is left.</div>
+          <a href="{{ url_for('budgets') }}" style="font-size:12px;color:var(--blue);font-weight:700;text-decoration:none">Set a Budget →</a>
+        </div>
+      </div>
+    </div>
+    {% endif %}
+    </div>{# /dash-side #}
+
+    {# ── RECENT ACTIVITY ── #}
+    <div class="dash-main">
+    {% if recent_tx %}
+    <div class="d-flex justify-content-between align-items-center mb-3 mt-4">
+      <div class="sec-title m-0" style="line-height:1; display:flex; align-items:center;">Recent Activity</div>
+      <a href="{{ url_for('history') }}" style="font-size:12px;color:var(--blue);font-weight:700;text-decoration:none">See All</a>
+    </div>
+    <div class="ff-card mb-3 mt-2">
+      <div class="ff-card-body" style="padding:6px 16px">
+        {% set icons = {
+          'Food & Dining': '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2v0a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>',
+          'Bills & Utilities': '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.9 1.2 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg>',
+          'Transportation': '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="8" rx="2" ry="2"/><circle cx="7" cy="19" r="2"/><circle cx="17" cy="19" r="2"/><path d="m5 11 1.5-5.5A2 2 0 0 1 8.4 4h7.2a2 2 0 0 1 1.9 1.5L19 11"/></svg>',
+          'Shopping': '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>',
+          'Healthcare': '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>',
+          'Entertainment': '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="2" y1="7" x2="7" y2="7"/><line x1="2" y1="17" x2="7" y2="17"/><line x1="17" y1="17" x2="22" y2="17"/><line x1="17" y1="7" x2="22" y2="7"/></svg>',
+          'Education': '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>',
+          'Personal Care': '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>',
+          'Savings / Investment': '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M12 12h.01"/><path d="M17 12h.01"/><path d="M7 12h.01"/></svg>',
+          'Goals': '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>',
+          'Salary': '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>',
+          'Freelance / Side Income': '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>',
+          'Business Income': '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>',
+          'Investment Returns': '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>',
+          'Debt Payment': '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="13" x2="10" y2="13"/><line x1="10" y1="17" x2="10" y2="17"/></svg>',
+          'Fees & Charges': '<svg data-icon="fees" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M8 8h8"/><path d="M8 12h8"/><path d="M8 16h5"/></svg>',
+          'Transfer': '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"></polyline><line x1="4" y1="20" x2="21" y2="3"></line><polyline points="21 16 21 21 16 21"></polyline><line x1="15" y1="15" x2="21" y2="21"></line><line x1="4" y1="4" x2="9" y2="9"></line></svg>'
+        } %}
+        {% set fallback_icon = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>' %}
+        {% for t in recent_tx %}
+        <div class="tx-row" style="display:flex; align-items:center; padding:12px 0; border-bottom:1px solid var(--border);">
+          <div class="tx-icon {{ 'inc' if t.type=='INCOME' else 'exp' }}" style="flex-shrink:0; display:flex; align-items:center; justify-content:center; width:44px; height:44px; border-radius:12px; background:var(--surface2); color:var(--text);">
+            {{ icons.get(t.category, fallback_icon) | safe }}
+          </div>
+          <div class="tx-meta" style="flex:1; min-width:0; padding:0 12px;">
+            <div class="nm" style="font-weight:700; font-size:14px; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ t.category }}</div>
+            <div class="sb" style="font-size:12px; color:var(--muted); margin-top:2px;">{{ t.acct_name }} • {{ (t.short_date | ph_date) or 'No date' }}</div>
+          </div>
+          <div class="tx-amt {{ 'inc' if t.type=='INCOME' else 'exp' }}" style="font-weight:700; font-size:14px; text-align:right; flex-shrink:0;">{{ '+' if t.type=='INCOME' else '−' }}{{ current_user.currency }}{{ "{:,.2f}".format(t.amount) }}</div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+    </div>{# /dash-main (recent activity) #}
+    </div>{# /dash-grid #}
+
+    {# ── FLOATING ACTION BUTTON (MULTI-MENU) ── #}
+    <div class="fab-container" id="fabContainer">
+      <div class="fab-menu" id="fabMenu">
+        <div class="fab-menu-row" onclick="openCalculator(); toggleFab();">
+          <span class="fab-label">Calculator</span>
+          <div class="fab-item" style="color:var(--text)">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect><line x1="8" y1="6" x2="16" y2="6"></line><line x1="16" y1="14" x2="16" y2="18"></line><path d="M16 10h.01"></path><path d="M12 10h.01"></path><path d="M8 10h.01"></path><path d="M12 14h.01"></path><path d="M8 14h.01"></path><path d="M12 18h.01"></path><path d="M8 18h.01"></path></svg>
+          </div>
+        </div>
+        <div class="fab-menu-row" onclick="toggleAddAcct(); toggleFab();">
+          <span class="fab-label">Add Account</span>
+          <div class="fab-item" style="color:var(--blue)">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"></rect><line x1="1" y1="10" x2="23" y2="10"></line><line x1="12" y1="13" x2="12" y2="17"></line><line x1="10" y1="15" x2="14" y2="15"></line></svg>
+          </div>
+        </div>
+      </div>
+      <button class="fab-btn" id="fabMainBtn" onclick="toggleFab()">
+        <svg id="fabIcon" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+      </button>
+    </div>
+
+    {# ── CALCULATOR MODAL ── #}
+    <div id="calcModal" class="onboarding-overlay" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.85);z-index:10000;align-items:flex-end;justify-content:center;backdrop-filter:blur(3px);">
+      <div style="background:var(--surface);border-radius:24px 24px 0 0;padding:24px;width:100%;max-width:400px;box-shadow:0 -10px 40px rgba(0,0,0,0.2);">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <h6 style="font-weight:700;margin:0;">Calculator</h6>
+          <button type="button" onclick="closeCalculator()" style="background:none;border:none;font-size:24px;color:var(--muted);padding:0;cursor:pointer;">✕</button>
+        </div>
+        <div style="background:var(--surface2);border-radius:14px;padding:16px;margin-bottom:16px;border:1.5px solid var(--border);text-align:right;font-size:32px;font-weight:700;overflow-x:auto;white-space:nowrap;min-height:70px;display:flex;align-items:center;justify-content:flex-end;letter-spacing:1px;" id="calcDisplay">0</div>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;">
+          <button type="button" class="calc-btn calc-action" onclick="calcPress('C')">C</button>
+          <button type="button" class="calc-btn calc-action" onclick="calcPress('⌫')">⌫</button>
+          <button type="button" class="calc-btn calc-op" onclick="calcPress('/')">÷</button>
+          <button type="button" class="calc-btn calc-op" onclick="calcPress('*')">×</button>
+          <button type="button" class="calc-btn" onclick="calcPress('7')">7</button>
+          <button type="button" class="calc-btn" onclick="calcPress('8')">8</button>
+          <button type="button" class="calc-btn" onclick="calcPress('9')">9</button>
+          <button type="button" class="calc-btn calc-op" onclick="calcPress('-')">−</button>
+          <button type="button" class="calc-btn" onclick="calcPress('4')">4</button>
+          <button type="button" class="calc-btn" onclick="calcPress('5')">5</button>
+          <button type="button" class="calc-btn" onclick="calcPress('6')">6</button>
+          <button type="button" class="calc-btn calc-op" onclick="calcPress('+')">+</button>
+          <button type="button" class="calc-btn" onclick="calcPress('1')">1</button>
+          <button type="button" class="calc-btn" onclick="calcPress('2')">2</button>
+          <button type="button" class="calc-btn" onclick="calcPress('3')">3</button>
+          <button type="button" class="calc-btn calc-equals" style="grid-row:span 2" onclick="calcEvaluate()">=</button>
+          <button type="button" class="calc-btn" style="grid-column:span 2" onclick="calcPress('0')">0</button>
+          <button type="button" class="calc-btn" onclick="calcPress('.')">.</button>
+        </div>
+        <button type="button" class="btn-primary mt-3 w-100" onclick="closeCalculator()" style="min-height:54px;font-size:15px;letter-spacing:1px;">DONE</button>
+      </div>
+    </div>
+
+    <style>
+    .calc-btn { background:var(--surface); border:1.5px solid var(--border); border-radius:14px; font-size:24px; font-weight:700; color:var(--text); height:60px; display:flex; align-items:center; justify-content:center; cursor:pointer; touch-action:manipulation; transition:transform 0.1s; font-family:var(--font); box-shadow:0 2px 4px rgba(0,0,0,0.02); }
+    .calc-btn:active { transform:scale(0.92); background:var(--surface2); }
+    .calc-op { color:var(--blue); background:rgba(2,132,199,0.08); border-color:rgba(2,132,199,0.2); }
+    .calc-action { color:var(--red); background:rgba(220,38,38,0.08); border-color:rgba(220,38,38,0.2); }
+    .calc-equals { background:var(--blue-solid); color:#fff; border:none; box-shadow:0 4px 12px rgba(2,132,199,0.3); }
+
+    /* FAB MULTI-MENU */
+    .fab-container { position:fixed; bottom:90px; right:20px; z-index:800; display:flex; flex-direction:column; align-items:flex-end; gap:12px; pointer-events:none; }
+    .fab-menu { display:flex; flex-direction:column; align-items:flex-end; gap:14px; opacity:0; pointer-events:none; transform:translateY(20px); transition:all 0.2s cubic-bezier(0.4, 0, 0.2, 1); }
+    .fab-container.open .fab-menu { opacity:1; pointer-events:auto; transform:translateY(0); }
+    .fab-menu-row { display:flex; align-items:center; gap:12px; cursor:pointer; }
+    .fab-menu-row:active .fab-item { transform:scale(0.9); background:var(--surface2); }
+    .fab-label { background:var(--surface); color:var(--text); font-size:13px; font-weight:700; padding:6px 12px; border-radius:8px; box-shadow:0 2px 8px rgba(0,0,0,0.1); border:1px solid var(--border); font-family:var(--font); }
+    .fab-item { width:48px; height:48px; border-radius:50%; background:var(--surface); border:1px solid var(--border); box-shadow:0 4px 12px rgba(0,0,0,0.1); display:flex; align-items:center; justify-content:center; transition:transform 0.15s ease, background 0.15s; padding:0; margin:0; }
+    .fab-btn { width:56px; height:56px; border-radius:50%; background:var(--blue-solid); color:#fff; border:none; box-shadow:0 6px 16px rgba(2,132,199,0.4); display:flex; align-items:center; justify-content:center; cursor:pointer; transition:transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), background 0.25s; padding:0; margin:0; outline:none; pointer-events:auto; }
+    .fab-btn:active { transform:scale(0.92); }
+    .fab-container.open .fab-btn { transform:rotate(45deg); background:var(--red); box-shadow:0 6px 16px rgba(220,38,38,0.4); }
+    </style>
+
+    <script src="{{ url_for('static', filename='js/Sortable.min.js') }}"></script>
+    <script>
+    // ── CALCULATOR LOGIC ──
+    var calcVal = '0';
+    function openCalculator() {
+      // 🚨 Inalis ang calcVal = '0' para manatili ang huling resulta kahit i-close ang modal.
+      // Mag-rereset lang ito kung pipindutin ang 'C' button sa loob ng calculator.
+      updateCalcDisplay();
+      document.getElementById('calcModal').style.display = 'flex';
+    }
+    function closeCalculator() {
+      document.getElementById('calcModal').style.display = 'none';
+    }
+    function calcPress(key) {
+      if (key === 'C') calcVal = '0';
+      else if (key === '⌫') calcVal = calcVal.length > 1 ? calcVal.slice(0, -1) : '0';
+      else { if (calcVal === '0' && key !== '.') calcVal = key; else calcVal += key; }
+      updateCalcDisplay();
+    }
+    function calcEvaluate() {
+      try {
+        var expr = calcVal.replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-');
+        if (/^[0-9+\-*/.() ]+$/.test(expr)) {
+          var result = Function('return ' + expr)();
+          // 🚨 FIX: I-round off sa 2 decimal places bago ibalik sa string
+          if (!isNaN(result)) calcVal = String(Number(result.toFixed(2)));
+        }
+      } catch(e) {}
+      updateCalcDisplay();
+    }
+    function updateCalcDisplay() {
+      var calcDisplay = document.getElementById('calcDisplay');
+      if(calcDisplay) calcDisplay.innerText = calcVal.replace(/\*/g, ' × ').replace(/\//g, ' ÷ ').replace(/-/g, ' − ').replace(/\+/g, ' + ') || '0';
+    }
+
+    function toggleFab() {
+      document.getElementById('fabContainer').classList.toggle('open');
+    }
+
+    function toggleAddAcct(){
+      var f=document.getElementById('addAcctForm');
+      f.style.display=f.style.display==='none'?'block':'none';
+    }
+
+    function initDashboard() {
+      var grid=document.getElementById('acctGrid');
+      if(grid && typeof Sortable!=='undefined'){
+        Sortable.create(grid,{
+          animation:150, ghostClass:'opacity-50',
+          handle:'.acct-card', delay: 200, delayOnTouchOnly: true, filter: '.acct-toggle', preventOnFilter: false,
+          onEnd:function(){
+            var ids=[...grid.querySelectorAll('[data-id]')].map(function(el){ return parseInt(el.dataset.id); });
+            fetch('/reorder_accounts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({order:ids})});
+          }
+        });
+      }
+    }
+    initDashboard();
+
+    function pickAddFreq(el, val) {
+      document.querySelectorAll('#addFreqPicker .pill').forEach(function(c) {
+        c.style.background = 'var(--surface2)'; c.style.color = 'var(--text)'; c.classList.remove('active');
+      });
+      el.classList.add('active');
+      el.style.background = 'var(--blue-solid)';
+      el.style.color = '#fff';
+      document.getElementById('addAcctFreqVal').value = val;
+    }
+
+    // Regular account or credit card. The card fields are only hidden, never
+    // disabled; "required" is switched here because a hidden required input
+    // would block the form for a regular account.
+    function pickAddType(type) {
+      var isCard = type === 'credit';
+      document.getElementById('addAcctType').value = isCard ? 'credit' : 'regular';
+      document.querySelectorAll('#addTypePicker .seg-opt').forEach(function(b) {
+        b.classList.toggle('active', b.dataset.type === type);
+      });
+      document.getElementById('addCardFields').style.display = isCard ? 'block' : 'none';
+      document.getElementById('addInterestRow').style.display = isCard ? 'none' : '';
+      document.getElementById('addPresetRow').style.display = isCard ? 'none' : '';
+      if (isCard) document.getElementById('addAcctRateNote').style.display = 'none';
+      document.getElementById('addCardLimit').required = isCard;
+      document.getElementById('addAcctName').placeholder = isCard ? 'Card name (e.g. BPI Gold)' : 'Account Name (e.g. MariBank)';
+    }
+
+    // Fills the add form from the bank dropdown; every field stays editable.
+    function applyAcctPreset(sel) {
+      var o = sel.options[sel.selectedIndex];
+      var other = !o.dataset.name;
+      document.getElementById('addAcctName').value = other ? '' : o.dataset.name;
+      document.getElementById('addAcctRate').value = other || o.dataset.rate === '0' ? '' : o.dataset.rate;
+      var freq = other ? 'None' : o.dataset.freq;
+      document.querySelectorAll('#addFreqPicker .pill').forEach(function(p) {
+        if (p.textContent.trim() === freq) pickAddFreq(p, freq);
+      });
+      document.getElementById('addAcctRateNote').style.display = (!other && o.dataset.rate !== '0') ? 'block' : 'none';
+      if (other) { document.getElementById('addAcctName').focus(); return; }
+      var hex = o.dataset.color, match = null;
+      document.querySelectorAll('#addColorPicker .color-swatch[data-hex]').forEach(function(c) {
+        if (c.dataset.hex.toLowerCase() === hex.toLowerCase()) match = c;
+      });
+      if (match) { pickAddColor(match, match.dataset.hex); return; }
+      document.querySelectorAll('#addColorPicker .color-swatch').forEach(function(c) { c.classList.remove('active'); });
+      var btn = document.querySelector('#addColorPicker .custom-color-btn');
+      btn.classList.add('active');
+      btn.querySelector('.inner-dot').style.background = hex;
+      document.getElementById('addAcctColorVal').value = hex;
+    }
+
+    function pickEditFreq(el, val) {
+      document.querySelectorAll('#editFreqPicker .pill').forEach(function(c) {
+        c.style.background = 'var(--surface2)'; c.style.color = 'var(--text)'; c.classList.remove('active');
+      });
+      el.classList.add('active');
+      el.style.background = 'var(--blue-solid)';
+      el.style.color = '#fff';
+      document.getElementById('acctFreqInput').value = val;
+    }
+
+    function pickAddColor(el, hex) {
+      document.querySelectorAll('#addColorPicker .color-swatch').forEach(function(c) {
+        c.classList.remove('active');
+        if(c.classList.contains('custom-color-btn')) c.querySelector('.inner-dot').style.background = 'var(--surface)';
+      });
+      el.classList.add('active');
+      document.getElementById('addAcctColorVal').value = hex;
+    }
+
+    function pickEditColor(el, hex) {
+      document.querySelectorAll('#editColorPicker .color-swatch').forEach(function(c) {
+        c.classList.remove('active');
+        if(c.classList.contains('custom-color-btn')) c.querySelector('.inner-dot').style.background = 'var(--surface)';
+      });
+      el.classList.add('active');
+      document.getElementById('acctColorInput').value = hex;
+    }
+
+    var customColorTarget = 'add';
+
+    function openCustomColor(target) {
+      customColorTarget = target;
+      var startColor = target === 'add' ? document.getElementById('addAcctColorVal').value : document.getElementById('acctColorInput').value;
+      if(startColor.startsWith('#')) startColor = startColor.substring(1);
+
+      document.getElementById('customHexInput').value = startColor.toUpperCase();
+      document.getElementById('customColorPreview').style.background = '#' + startColor;
+      document.getElementById('customColorModal').style.display = 'flex';
+    }
+
+    function updateColorFromHex() {
+      var hex = document.getElementById('customHexInput').value;
+      if(/^[0-9A-F]{6}$/i.test(hex)) {
+        document.getElementById('customColorPreview').style.background = '#' + hex;
+      }
+    }
+
+    function updateColorFromHue() {
+      var hue = document.getElementById('hueSlider').value;
+      var hex = hslToHex(hue, 85, 45);
+      document.getElementById('customHexInput').value = hex.substring(1).toUpperCase();
+      document.getElementById('customColorPreview').style.background = hex;
+    }
+
+    function applyCustomColor() {
+      var hex = '#' + document.getElementById('customHexInput').value;
+      if(!/^#[0-9A-F]{6}$/i.test(hex)) return;
+
+      document.getElementById('customColorModal').style.display = 'none';
+
+      if(customColorTarget === 'add') {
+        document.querySelectorAll('#addColorPicker .color-swatch').forEach(function(c) { c.classList.remove('active'); });
+        var btn = document.querySelector('#addColorPicker .custom-color-btn');
+        btn.classList.add('active');
+        btn.querySelector('.inner-dot').style.background = hex;
+        document.getElementById('addAcctColorVal').value = hex;
+      } else {
+        document.querySelectorAll('#editColorPicker .color-swatch').forEach(function(c) { c.classList.remove('active'); });
+        var btn = document.querySelector('#editColorPicker .custom-color-btn');
+        btn.classList.add('active');
+        btn.querySelector('.inner-dot').style.background = hex;
+        document.getElementById('acctColorInput').value = hex;
+      }
+    }
+
+    function hslToHex(h, s, l) {
+      l /= 100;
+      var a = s * Math.min(l, 1 - l) / 100;
+      var f = function(n) {
+        var k = (n + h / 30) % 12;
+        var color = l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
+        return Math.round(255 * color).toString(16).padStart(2, '0');
+      };
+      return `#${f(0)}${f(8)}${f(4)}`;
+    }
+
+    function acctMenu(e, id, visible, color, rate, freq, type, limit, stmtDay, dueDay) {
+      e.stopPropagation();
+      var pop = document.getElementById('acctMenuPop');
+
+      // A card edits its limit and days; interest does not apply to it.
+      var isCard = type === 'credit';
+      document.getElementById('acctCardFields').style.display = isCard ? 'block' : 'none';
+      document.getElementById('acctInterestRow').style.cssText = isCard ? 'display:none !important' : '';
+      document.getElementById('acctLimitInput').value = isCard ? limit : '';
+      document.getElementById('acctStmtInput').value = isCard && stmtDay ? stmtDay : '';
+      document.getElementById('acctDueInput').value = isCard && dueDay ? dueDay : '';
+
+      document.getElementById('acctEditForm').action = `/edit_account/${id}`;
+
+      var acctColor = color || '#0284c7';
+      document.getElementById('acctColorInput').value = acctColor;
+
+      var foundStandard = false;
+      document.querySelectorAll('#editColorPicker .color-swatch:not(.custom-color-btn)').forEach(function(c) {
+        if (c.dataset.hex && c.dataset.hex.toLowerCase() === acctColor.toLowerCase()) {
+          c.classList.add('active');
+          foundStandard = true;
+        } else {
+          c.classList.remove('active');
+        }
+      });
+
+      var customBtn = document.querySelector('#editColorPicker .custom-color-btn');
+      if (!foundStandard) {
+        customBtn.classList.add('active');
+        customBtn.querySelector('.inner-dot').style.background = acctColor;
+      } else {
+        customBtn.classList.remove('active');
+        customBtn.querySelector('.inner-dot').style.background = 'var(--surface)';
+      }
+
+      document.getElementById('acctRateInput').value = rate;
+
+      var f = freq || 'None';
+      document.getElementById('acctFreqInput').value = f;
+      document.querySelectorAll('#editFreqPicker .pill').forEach(function(c) {
+        if(c.textContent.trim() === f) {
+          c.classList.add('active'); c.style.background = 'var(--blue-solid)'; c.style.color = '#fff';
+        } else {
+          c.classList.remove('active'); c.style.background = 'var(--surface2)'; c.style.color = 'var(--text)';
+        }
+      });
+
+      document.getElementById('acctToggleForm').action = `/toggle_account/${id}`;
+      document.getElementById('acctToggleBtn').textContent = visible ? 'Hide from Balance' : 'Show in Balance';
+      document.getElementById('delAcctBtn').onclick = function() { confirmDelAcct(id); };
+      document.getElementById('fixBalBtn').onclick = function() { openFixBal(id); };
+
+      pop.style.display = 'block';
+      var rect = e.target.getBoundingClientRect();
+      // Keep the whole menu on screen: with a card's extra fields it is tall
+      // enough to push Delete under the phone's bottom bar.
+      var bottomGap = window.innerWidth < 1024 ? 96 : 16;
+      var maxTop = window.innerHeight - pop.offsetHeight - bottomGap;
+      var top = rect.bottom + 6;
+      if (top > maxTop) {
+        // No room below. Clamping it upward used to slide the menu over the
+        // very button being pressed, so the same tap landed on a field inside
+        // it (or closed it). Open it above the button instead when it fits.
+        var above = rect.top - 6 - pop.offsetHeight;
+        top = above >= 8 ? above : Math.max(8, maxTop);
+      }
+      pop.style.top = top + 'px';
+      pop.dataset.openedAt = String(Date.now());
+
+      var popWidth = pop.offsetWidth || 260;
+      var safeLeft = Math.min(rect.left - 40, window.innerWidth - popWidth - 16);
+      pop.style.left = Math.max(16, safeLeft) + 'px';
+    }
+
+    function handleAcctMenuClick(e) {
+      var pop = document.getElementById('acctMenuPop');
+      if (pop && !pop.contains(e.target) && !e.target.classList.contains('acct-toggle')) {
+        pop.style.display = 'none';
+      }
+    }
+    document.removeEventListener('click', handleAcctMenuClick);
+    document.addEventListener('click', handleAcctMenuClick);
+
+    // If the menu still had to overlap the button (a very short screen), do
+    // not let the tap that opened it also press whatever is now under it.
+    function swallowOpeningTap(e) {
+      var pop = document.getElementById('acctMenuPop');
+      if (pop && pop.contains(e.target) && Date.now() - Number(pop.dataset.openedAt || 0) < 400) {
+        e.preventDefault(); e.stopPropagation();
+      }
+    }
+    document.removeEventListener('click', swallowOpeningTap, true);
+    document.addEventListener('click', swallowOpeningTap, true);
+
+    var FIX_CUR = {{ current_user.currency | tojson }};
+    var fixBalState = null;
+
+    function fixMoney(n) {
+      return FIX_CUR + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function openFixBal(id) {
+      var tile = document.querySelector('#acctGrid [data-id="' + id + '"]');
+      if (!tile || !tile.dataset.fixUrl) return;
+      var bal = parseFloat(tile.dataset.balance) || 0;
+      var isCard = tile.dataset.card === '1';
+      fixBalState = { balance: bal, card: isCard };
+      document.getElementById('fixBalForm').action = tile.dataset.fixUrl;
+      document.getElementById('fixBalName').textContent = tile.dataset.name;
+      var says;
+      if (!isCard) says = 'The app says ' + (bal < 0 ? '\u2212' : '') + fixMoney(bal);
+      else if (bal >= 0.005) says = 'The app says you overpaid by ' + fixMoney(bal);
+      else says = 'The app says you owe ' + fixMoney(bal);
+      document.getElementById('fixBalSays').textContent = says;
+      document.getElementById('fixBalLabel').textContent = isCard ? 'Amount you really owe' : 'Real balance';
+      var input = document.getElementById('fixBalInput');
+      input.value = '';
+      document.getElementById('fixBalSave').disabled = false;
+      updateFixBal();
+      document.getElementById('acctMenuPop').style.display = 'none';
+      document.getElementById('fixBalModal').style.display = 'flex';
+      setTimeout(function () { input.focus(); }, 60);
+    }
+
+    function closeFixBal() {
+      document.getElementById('fixBalModal').style.display = 'none';
+    }
+
+    // The same sum the server does, shown before anything is saved.
+    function updateFixBal() {
+      var out = document.getElementById('fixBalDiff');
+      var save = document.getElementById('fixBalSave');
+      if (!fixBalState || !out) return;
+      var raw = document.getElementById('fixBalInput').value.replace(/,/g, '').trim();
+      out.className = 'fix-diff';
+      if (!raw) { out.textContent = 'Type the amount to see the difference.'; save.disabled = false; return; }
+      var typed = Number(raw);
+      if (!isFinite(typed) || typed < 0 || typed > 1e12) {
+        out.textContent = 'Enter a number, zero or more.';
+        out.classList.add('bad');
+        save.disabled = true;
+        return;
+      }
+      save.disabled = false;
+      var target = fixBalState.card ? -typed : typed;
+      var diff = Math.round((target - fixBalState.balance) * 100) / 100;
+      if (Math.abs(diff) < 0.005) {
+        out.textContent = 'Already matches. Nothing will change.';
+      } else if (fixBalState.card) {
+        out.textContent = diff < 0
+          ? 'Adds ' + fixMoney(diff) + ' to what you owe. Not counted as spending.'
+          : 'Takes ' + fixMoney(diff) + ' off what you owe. Not counted as income.';
+        out.classList.add(diff < 0 ? 'down' : 'up');
+      } else {
+        out.textContent = diff > 0
+          ? 'Adds ' + fixMoney(diff) + '. Not counted as income.'
+          : 'Takes off ' + fixMoney(diff) + '. Not counted as spending.';
+        out.classList.add(diff > 0 ? 'up' : 'down');
+      }
+    }
+
+    // Only the button is switched off: a disabled input would not be sent.
+    function submitFixBal(form) {
+      var save = document.getElementById('fixBalSave');
+      if (save.disabled) return false;
+      save.disabled = true;
+      return true;
+    }
+
+    // Settings > Manage Accounts links here with ?fix=<account id>.
+    (function () {
+      var m = /[?&]fix=(\d+)/.exec(window.location.search);
+      if (!m) return;
+      window.history.replaceState({}, document.title, window.location.pathname);
+      openFixBal(m[1]);
+    })();
+
+    function confirmDelAcct(id) {
+      document.getElementById('realAcctDeleteForm').action = `/delete_account/${id}`;
+      document.getElementById('acctMenuPop').style.display='none';
+      document.getElementById('delAcctModal').style.display='flex';
+    }
+
+    var wtSteps = [
+      {
+        icon: '<svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>', title: 'Welcome to LedgrFlow', desc: 'Your personal finance manager. Let us show you around.',
+        preview: `<div style="display:flex;gap:12px;align-items:center;padding:12px;background:var(--surface2);border-radius:16px;border:1px solid var(--border);margin-top:20px;">
+                    <div style="width:48px;height:48px;border-radius:12px;background:linear-gradient(135deg,var(--blue),var(--blue2));color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:bold;">U</div>
+                    <div style="text-align:left;">
+                      <div style="font-weight:700;color:var(--text);font-size:15px;">Hi, {{ current_user.display_name }}!</div>
+                      <div style="font-size:12px;color:var(--muted);">Ready to track your money?</div>
+                    </div>
+                  </div>`
+      },
+      {
+        icon: '<svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M12 12h.01"/><path d="M17 12h.01"/><path d="M7 12h.01"/></svg>', title: 'Manage Accounts', desc: 'Track all your e-wallets and cash in one place.',
+        preview: `<div style="display:flex;gap:10px;margin-top:20px;">
+                    <div style="flex:1;padding:12px;background:var(--surface2);border:1px solid var(--border);border-radius:16px;">
+                      <div style="width:36px;height:36px;border-radius:10px;background:#00a2e8;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:bold;margin:0 auto 8px;">G</div>
+                      <div style="font-size:11px;color:var(--muted);text-align:center;font-weight:600;">GCash</div>
+                      <div style="font-size:12px;font-weight:700;color:var(--blue);text-align:center;margin-top:2px;">{{ current_user.currency }}5,000</div>
+                    </div>
+                    <div style="flex:1;padding:12px;background:var(--surface2);border:1px solid var(--border);border-radius:16px;">
+                      <div style="width:36px;height:36px;border-radius:10px;background:#16a34a;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:bold;margin:0 auto 8px;">C</div>
+                      <div style="font-size:11px;color:var(--muted);text-align:center;font-weight:600;">Cash</div>
+                      <div style="font-size:12px;font-weight:700;color:var(--blue);text-align:center;margin-top:2px;">{{ current_user.currency }}2,500</div>
+                    </div>
+                  </div>`
+      },
+      {
+        icon: '<svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>', title: 'Record Instantly', desc: 'Log expenses and incomes in just a few taps.',
+        preview: `<div style="display:flex;gap:10px;margin-top:20px;">
+                    <div style="flex:1;height:54px;background:rgba(220,38,38,0.1);border:1.5px solid var(--red);border-radius:14px;display:flex;align-items:center;justify-content:center;color:var(--red);font-weight:700;font-size:13px;">Expense</div>
+                    <div style="flex:1;height:54px;background:var(--surface2);border:1.5px solid var(--border);border-radius:14px;display:flex;align-items:center;justify-content:center;color:var(--muted);font-weight:700;font-size:13px;">Income</div>
+                  </div>`
+      },
+      {
+        icon: '<svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="13" x2="10" y2="13"/><line x1="10" y1="17" x2="10" y2="17"/></svg>', title: 'Track Bills & Debts', desc: 'Set up your monthly bills and get reminders.',
+        preview: `<div style="margin-top:20px;background:var(--surface2);border:1px solid var(--border);padding:14px;border-radius:16px;display:flex;justify-content:space-between;align-items:center;">
+                    <div style="text-align:left;">
+                      <div style="font-size:14px;font-weight:700;color:var(--text);">Electricity Bill</div>
+                      <div style="color:var(--muted);font-size:12px;margin-top:2px;">Due in 3 days</div>
+                    </div>
+                    <div style="background:transparent;color:var(--blue);border:1.5px solid var(--blue);padding:6px 12px;border-radius:8px;font-size:12px;font-weight:700;">Pay Now</div>
+                  </div>`
+      },
+      {
+        icon: '<svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>', title: 'Deep Analytics', desc: 'See beautiful charts of your monthly spending.',
+        preview: `<div style="margin-top:20px;height:100px;border-bottom:1.5px solid var(--border);position:relative;display:flex;align-items:flex-end;justify-content:center;gap:16px;">
+                    <div style="width:28px;height:50px;background:var(--green);border-radius:6px 6px 0 0;"></div>
+                    <div style="width:28px;height:80px;background:var(--red);border-radius:6px 6px 0 0;"></div>
+                    <div style="width:28px;height:30px;background:var(--green);border-radius:6px 6px 0 0;"></div>
+                    <div style="width:28px;height:60px;background:var(--red);border-radius:6px 6px 0 0;"></div>
+                  </div>`
+      },
+      {
+        icon: '<svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>', title: 'Set Goals & Budgets', desc: 'Set limits per category and save for your dreams.',
+        preview: `<div style="margin-top:20px;background:var(--surface2);border:1px solid var(--border);padding:14px;border-radius:16px;">
+                    <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:8px;font-weight:700;color:var(--text);"><span>Food & Dining</span><span style="color:var(--amber);">80%</span></div>
+                    <div style="height:8px;background:var(--border);border-radius:6px;overflow:hidden;">
+                      <div style="width:80%;height:100%;background:var(--amber);border-radius:6px;"></div>
+                    </div>
+                  </div>`
+      },
+      {
+        icon: '<svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>', title: "You're All Set!", desc: 'Explore the app at your own pace.',
+        preview: `
+          <div class="wt-success-graphic" style="margin-top: 20px;">
+            <div class="wt-pop-circle">
+              <div class="wt-check-mark"></div>
+            </div>
+          </div>`
+      }
+    ];
+
+    var wtStep = 0;
+    function renderWt(){
+      var el = document.getElementById('wtStep');
+      if(!el) return;
+      var s = wtSteps[wtStep];
+
+      el.style.opacity = '0';
+      el.style.transform = 'translateY(15px)';
+
+      setTimeout(function() {
+        el.innerHTML = `
+          <div style="display:flex;justify-content:center;margin-bottom:20px;color:var(--blue);animation:floatAnim 3s ease-in-out infinite;">${s.icon}</div>
+          <div style="font-size:22px;font-weight:700;color:var(--text);margin-bottom:8px;font-family:var(--font);">${s.title}</div>
+          <div style="font-size:14px;color:var(--muted);line-height:1.5;margin-bottom:8px;padding:0 10px;">${s.desc}</div>
+          <div style="text-align:center;width:100%;">${s.preview}</div>`;
+
+        el.style.transition = 'opacity 0.4s cubic-bezier(0.25, 0.8, 0.25, 1), transform 0.4s cubic-bezier(0.25, 0.8, 0.25, 1)';
+        el.style.opacity = '1';
+        el.style.transform = 'translateY(0)';
+      }, 200);
+
+      var dots = document.getElementById('wtDots');
+      if(dots) {
+        dots.innerHTML = wtSteps.map(function(_, i) {
+          return `<div style="width:${i===wtStep ? '24px' : '8px'};height:8px;border-radius:50px;background:${i===wtStep ? 'var(--blue)' : 'var(--border)'};transition:all 0.4s ease;"></div>`;
+        }).join('');
+      }
+
+      var btn = document.getElementById('wtBtn');
+      if(btn) btn.textContent = wtStep === wtSteps.length-1 ? 'Get Started →' : 'Continue';
+    }
+
+    function wtNext(){
+      if(wtStep < wtSteps.length-1){ wtStep++; renderWt(); }
+      else wtSkip();
+    }
+    function wtSkip(){
+      document.getElementById('wtOverlay').style.display = 'none';
+      fetch('/complete_onboarding', {method: 'POST'});
+    }
+
+    function checkWt() {
+        {% if not onboarded %}
+          renderWt();
+        {% endif %}
+    }
+    document.addEventListener("turbo:load", checkWt);
+    if(!window.Turbo) checkWt();
+    </script>
+    {% endblock %}

@@ -1,0 +1,191 @@
+{% extends "layout.html" %}
+{% block content %}
+
+<div class="page-head">
+  <div>
+    <h1>Notifications</h1>
+    <p>Bills that are due, budget warnings, and goal updates.</p>
+  </div>
+</div>
+<div class="sticky-top-section" style="padding-bottom: 12px;">
+  <div class="d-flex justify-content-between align-items-center">
+    <div class="sec-title m-0 page-title-sm" style="line-height:1; display:flex; align-items:center;">Notifications</div>
+    <div class="d-flex gap-2 align-items-center ms-auto">
+      {% if notifs %}
+      <form action="{{ url_for('clear_notifications') }}" method="POST" class="m-0 p-0">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" style="background:none;border:none;color:var(--muted);font-size:12px;font-weight:700;cursor:pointer;font-family:var(--font);padding:0;margin-right:6px;">Clear All</button>
+      </form>
+      {% endif %}
+      <a href="{{ url_for('settings', section='notifications') }}" class="hdr-btn" style="width:34px;height:34px" title="Notification Settings">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33A1.65 1.65 0 0 0 14 20.18V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+      </a>
+    </div>
+  </div>
+</div>
+<p style="font-size:12px;color:var(--muted);margin-bottom:14px">Tap ⚙ to manage which alerts you receive.</p>
+
+<div style="text-align:center; margin-bottom:16px;" data-vapid-key="{{ config['VAPID_PUBLIC_KEY'] }}" id="pushBox">
+  {% if config['VAPID_PUBLIC_KEY'] %}
+    <button id="enablePushBtn" class="btn-outline btn-sm" style="font-size:12px; padding:6px 12px; display:none;" onclick="requestNativePush()">Enable Device Notifications</button>
+    <div id="pushStatus" style="font-size:12px; color:var(--muted); margin-top:6px;"></div>
+  {% else %}
+    <div style="font-size:12px; color:var(--muted);">Device notifications are not configured on this server.</div>
+  {% endif %}
+</div>
+
+<script>
+function setPushStatus(msg) {
+    var el = document.getElementById('pushStatus');
+    if (el) el.textContent = msg;
+}
+
+if ('Notification' in window && navigator.serviceWorker) {
+    var btn = document.getElementById('enablePushBtn');
+    if (Notification.permission === 'granted') {
+        setPushStatus('Device notifications are allowed for this browser.');
+    } else if (Notification.permission === 'denied') {
+        setPushStatus('Notifications are blocked in your browser settings.');
+    } else if (btn) {
+        btn.style.display = 'inline-block';
+    }
+} else {
+    setPushStatus('This browser does not support device notifications.');
+}
+
+function urlB64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - base64String.length % 4) % 4);
+    const base64 = (base64String + padding).replace(/\-/g, '+').replace(/_/g, '/');
+    const rawData = window.atob(base64);
+    const outputArray = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; ++i) {
+        outputArray[i] = rawData.charCodeAt(i);
+    }
+    return outputArray;
+}
+
+function requestNativePush() {
+    Notification.requestPermission().then(permission => {
+        if (permission === 'granted') {
+            document.getElementById('enablePushBtn').style.display = 'none';
+            subscribeUserToPush();
+        }
+    });
+}
+
+function subscribeUserToPush() {
+    if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.ready.then(function(registration) {
+            // ILAGAY DITO ANG KAPAREHONG VAPID_PUBLIC_KEY MULA SA APP.PY
+            var box = document.getElementById('pushBox');
+            var key = box ? box.dataset.vapidKey : '';
+            if (!key) { setPushStatus('Push is not configured on this server.'); return; }
+            const applicationServerKey = urlB64ToUint8Array(key);
+            registration.pushManager.subscribe({
+                userVisibleOnly: true,
+                applicationServerKey: applicationServerKey
+            })
+            .then(function(subscription) {
+                fetch('/api/save_subscription', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(subscription)
+                }).then(res => {
+                    setPushStatus(res.ok
+                        ? 'Device notifications are on for this device.'
+                        : 'Could not save the subscription. Please try again.');
+                });
+            })
+            .catch(function(err) {
+                // Silent failure is what let the placeholder key sit here
+                // unnoticed for as long as it did.
+                setPushStatus('Could not enable notifications: ' + err.message);
+            });
+        });
+    }
+}
+</script>
+
+{% if filters[0][2] %}
+<div class="notif-filters">
+  {% for key, label, n, unread in filters %}
+  <a href="{{ url_for('notifications', cat=key) if key != 'all' else url_for('notifications') }}"
+     class="notif-pill{% if cat == key %} active{% endif %}">{{ label }}{% if unread %} <span class="notif-count">{{ unread }}</span>{% endif %}</a>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if unread_left > 0 %}
+<form action="{{ url_for('mark_notifications_read') }}" method="POST" class="m-0 p-0" style="text-align:right;margin-bottom:8px !important">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button type="submit" class="notif-markall">Mark all as read ({{ unread_left }})</button>
+</form>
+{% endif %}
+
+<div class="ff-card">
+  <div class="ff-card-body" style="padding:4px 16px">
+    {% for n in notifs %}
+    <div class="notif-row {% if not n.is_read %}notif-unread{% endif %}">
+      {# 🚨 FIX: Nagdagdag ng margin-top: 2px para bumaba nang kaunti ang icon at pumantay sa text title #}
+      <div class="notif-icon {{ n.type }}" style="flex-shrink:0; display:flex; align-items:center; justify-content:center; margin-top:4px; color: var(--{{ 'red' if n.type == 'danger' else 'amber' if n.type == 'warning' else 'green' if n.type == 'success' else 'blue' }});">
+       {% if n.type == 'danger' %}
+         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+       {% elif n.type == 'warning' %}
+         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+       {% elif n.type == 'success' %}
+         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
+       {% else %}
+         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+       {% endif %}
+      </div>
+      <div style="flex:1;min-width:0">
+        <div class="notif-title" style="font-weight:{{ '800' if not n.is_read else '600' }};font-size:14px">{{ n.title }}</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:2px;line-height:1.4">{{ n.body }}</div>
+        <div style="font-size:11px;color:var(--muted);margin-top:4px;font-weight:600">{{ n.created_at | ph_clock }}</div>
+      </div>
+      {% if n.link %}
+      <a href="{{ n.link }}" style="font-size:12px;color:var(--blue);font-weight:700;text-decoration:none;flex-shrink:0;padding:4px 0 4px 8px">→</a>
+      {% endif %}
+    </div>
+    {% else %}
+    <div class="text-center py-5">
+      <div style="color:var(--muted);margin-bottom:12px;display:flex;justify-content:center;">
+        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
+      </div>
+      <div style="font-size:14px;font-weight:700;color:var(--text)">All caught up!</div>
+      <div style="font-size:12px;color:var(--muted);margin-top:4px">{{ 'No unread notifications.' if cat == 'unread' else 'No notifications yet.' }}</div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+{% set cat_arg = cat if cat != 'all' else None %}
+{% if cat == 'unread' and unread_left > 0 %}
+<div class="notif-pager">
+  <a href="{{ url_for('notifications', cat='unread') }}" class="notif-pill active">Next unread →</a>
+</div>
+{% elif pages > 1 and cat != 'unread' %}
+<div class="notif-pager">
+  {% if page > 1 %}<a href="{{ url_for('notifications', cat=cat_arg, page=page - 1) }}" class="notif-pill">← Prev</a>{% else %}<span class="notif-pill disabled">← Prev</span>{% endif %}
+  <span class="notif-pageinfo">Page {{ page }} of {{ pages }}</span>
+  {% if page < pages %}<a href="{{ url_for('notifications', cat=cat_arg, page=page + 1) }}" class="notif-pill">Next →</a>{% else %}<span class="notif-pill disabled">Next →</span>{% endif %}
+</div>
+{% endif %}
+
+<style>
+.notif-row{display:flex;align-items:flex-start;gap:14px;padding:16px 0;border-bottom:1px solid var(--border)}
+.notif-row:last-child{border-bottom:none}
+.notif-unread{background:rgba(2,132,199,.04);margin:0 -16px;padding-left:16px;padding-right:16px}
+.notif-filters{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;margin-bottom:10px;-webkit-overflow-scrolling:touch}
+.notif-pill{flex-shrink:0;display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;font-size:12px;font-weight:700;text-decoration:none;color:var(--text);background:var(--surface2);border:1px solid var(--border);white-space:nowrap}
+.notif-pill.active{background:var(--blue-solid);border-color:var(--blue);color:#fff}
+.notif-pill.disabled{opacity:.4}
+.notif-count{min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--red);color:#fff;font-size:11px;display:inline-flex;align-items:center;justify-content:center}
+.notif-markall{background:none;border:none;color:var(--blue);font-size:12px;font-weight:700;cursor:pointer;font-family:var(--font);padding:0}
+.notif-pager{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:14px 0 4px}
+.notif-pageinfo{font-size:12px;color:var(--muted);font-weight:700}
+</style>
+{% endblock %}

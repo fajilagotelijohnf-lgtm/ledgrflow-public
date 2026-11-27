@@ -1,0 +1,1068 @@
+{% extends "layout.html" %}
+{% block content %}
+
+{# ── MACRO: ob_row (SEPARATE CARDS, NO DONE BUTTON, WITH BREAKDOWN) ── #}
+{% macro ob_row(ob, badge_cls) %}
+<div class="ff-card mb-3 ob-item" data-sched="{{ ob.schedule_type }}" data-amount="{{ ob.get('per_month', ob.amount) }}" data-date="{{ ob.due_display if ob.due_display not in ['—', 'Completed'] else 'Dec 31, 2099' }}" style="border-left:4px solid {{ 'var(--blue)' if badge_cls=='bill' else 'var(--red)' if badge_cls=='debt' else 'var(--green)' }}">
+  <div class="ff-card-body" style="padding:14px 16px">
+    <div class="d-flex justify-content-between align-items-flex-start">
+      <div style="flex:1;min-width:0;margin-right:12px;">
+        <div class="ob-title">{{ ob.name }}</div>
+        <div class="text-muted-desc" style="font-size:12px;color:var(--muted);margin-top:2px">
+          {% if ob.schedule_type=='Exact Date' %}Due {{ ob.due_display }}
+          {% elif ob.schedule_type=='Installment' %}
+            {{ current_user.currency }}{{ "{:,.2f}".format(ob.get('per_month', ob.amount)) }}/mo · {{ ob.get('months_left',0) }} of {{ ob.duration }} months left
+          {% elif ob.schedule_type=='Continuous' %}
+            {{ ob.frequency }}{% if ob.frequency=='Weekly' and ob.day_of_week %}, every {{ ob.day_of_week }}{% elif ob.frequency=='Monthly' and ob.day_of_month %}, every {{ ob.day_of_month | ordinal }}{% endif %}
+            {% if ob.due_display != '—' %}&nbsp;·&nbsp; <span style="font-weight:700;color:var(--text)">Next Due: {{ ob.due_display }}</span>{% endif %}
+          {% endif %}
+        </div>
+        {% if ob.get('promised_display') %}
+        <div class="ob-promised">Promised: {{ ob.promised_display }}</div>
+        {% endif %}
+
+        {% if ob.schedule_type=='Installment' and ob.get('months_paid',0) > 0 %}
+        <div style="margin-top:8px">
+          <div style="background:var(--border);border-radius:4px;height:4px;overflow:hidden">
+            <div style="width:{{ [(ob.get('months_paid',0)/(ob.duration or 1)*100),100]|min|int }}%;background:var(--blue-solid);height:100%;border-radius:4px"></div>
+          </div>
+          <div style="font-size:11px;color:var(--muted);margin-top:4px">Paid {{ current_user.currency }}{{ "{:,.2f}".format(ob.amount_paid or 0) }} of {{ current_user.currency }}{{ "{:,.2f}".format(ob.get('total_amount_display', ob.amount)) }}</div>
+        </div>
+        {% endif %}
+
+        {% if ob.schedule_type == 'Continuous' %}
+        {% set tot_trk = (ob.get('total_tracked', 0))|float %}
+        <div style="font-size:11px;color:var(--muted);margin-top:4px;line-height:1.5;">
+          {{ ob.get('periods_elapsed', 0) }} {{ ob.get('period_label', 'periods') }} active since start
+          <br>
+          <div style="display:flex; align-items:center; margin-top:2px; flex-wrap:wrap; gap:4px;">
+            <span style="color:{{ 'var(--blue)' if badge_cls=='bill' else 'var(--red)' if badge_cls=='debt' else 'var(--green)' }};font-weight:700;font-size:12px;">
+              Total Paid: {{ current_user.currency }}{{ "{:,.2f}".format(tot_trk) }}
+            </span>
+            {% if ob.due_status == 'overdue' and ob.status == 'Pending' %}
+              <span style="background:rgba(220,38,38,.1);color:var(--red);padding:2px 6px;border-radius:6px;margin-left:4px;font-weight:700;font-size:9px;text-transform:uppercase;letter-spacing:0.05em;">Behind</span>
+            {% else %}
+              <span style="background:rgba(2,132,199,.1);color:var(--blue);padding:2px 6px;border-radius:6px;margin-left:4px;font-weight:700;font-size:9px;text-transform:uppercase;letter-spacing:0.05em;">Updated</span>
+            {% endif %}
+          </div>
+        </div>
+        {% endif %}
+
+        <div style="margin-top:8px">
+          {% if not ob.is_completed %}
+            {% if ob.due_status=='overdue' %}<span class="due-overdue">⚠ Overdue</span>
+            {% elif ob.due_status=='today' %}<span class="due-today">Due Today</span>
+            {% elif ob.due_status=='soon' %}<span class="due-soon">Due Soon</span>{% endif %}
+            {% if ob.get('promise_passed') %}<span class="due-overdue">Past promised date</span>{% endif %}
+          {% endif %}
+          <span class="ob-badge {{ badge_cls }}" style="margin-left:4px">{{ ob.status }}</span>
+        </div>
+
+        {# One payment covers one period. Say how many are outstanding, so a
+           bill that stays Pending after a payment is explained rather than
+           looking broken. #}
+        {% if not ob.is_completed and ob.get('periods_behind', 0) > 1 %}
+        <div class="ob-behind">
+          <strong>{{ ob.periods_behind }} {{ ob.period_noun }} behind</strong>
+          — {{ current_user.currency }}{{ "{:,.2f}".format(ob.catchup_amount) }} to catch up
+        </div>
+        {% endif %}
+
+        {# A partial payment does not move the due date; show it so the money
+           does not look lost. #}
+        {% if ob.get('progress', 0) > 0 %}
+        <div class="ob-progress">
+          {{ current_user.currency }}{{ "{:,.2f}".format(ob.progress) }} of {{ current_user.currency }}{{ "{:,.2f}".format(ob.period_amt) }} paid this period
+        </div>
+        {% endif %}
+      </div>
+
+      <div style="text-align:right;flex-shrink:0;display:flex;flex-direction:column;align-items:flex-end;gap:5px">
+        <div style="font-weight:700;font-size:16px;color:{{ 'var(--blue)' if badge_cls=='bill' else 'var(--red)' if badge_cls=='debt' else 'var(--green)' }}">
+          {{ current_user.currency }}{{ "{:,.2f}".format(ob.get('per_month', ob.amount)) }}
+        </div>
+        {# Settle Up and Remind (I Owe / Owes Me) sit with Edit as the same
+           quiet outline buttons. The name travels in data attributes, escaped
+           by Jinja, and is read back through dataset -- never written into
+           JavaScript source. #}
+        <div class="ob-actions">
+          {% if ob.get('show_settle') %}
+          <a class="ob-act-btn ob-settle-btn" href="{{ url_for('record') }}?amount={{ '%.2f'|format(ob.settle_amount) }}&amp;category={{ ob.category|urlencode if ob.category else 'Debt+Payment' }}&amp;note={{ ob.name|urlencode }}&amp;obligation_id={{ ob.id }}&amp;type={{ 'INCOME' if badge_cls=='recv' else 'EXPENSE' }}&amp;tab={{ badge_cls }}">Settle Up</a>
+          {% endif %}
+          {% if badge_cls=='recv' and ob.get('settle_amount', 0) > 0 %}
+          <button type="button" class="ob-act-btn ob-remind-btn" data-name="{{ ob.name }}" data-amount="{{ current_user.currency }}{{ '{:,.2f}'.format(ob.settle_amount) }}" data-today="{{ today_display }}" data-promised="{{ ob.get('promised_display', '') }}">Remind</button>
+          {% endif %}
+          {# A file download, not a page: Turbo must leave it alone, or it
+             fetches the .ics and tries to render it as a document. #}
+          {% if ob.get('calendar_ok') %}
+          <a class="ob-act-btn ob-cal-btn" href="{{ url_for('obligation_calendar', oid=ob.id) }}" download data-turbo="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/></svg> Add to Calendar</a>
+          {% endif %}
+          <button type="button" class="ob-edit-btn" data-id="{{ ob.id }}" data-name="{{ ob.name }}" data-category="{{ ob.category or '' }}" data-sched="{{ ob.schedule_type }}" data-freq="{{ ob.frequency or '' }}" data-amount="{{ '%.2f'|format(ob.amount or 0) }}" data-total="{{ '%.2f'|format(ob.total_amount or 0) }}" data-duration="{{ ob.duration or '' }}" data-due="{{ ob.due_date or '' }}" data-dom="{{ ob.day_of_month or '' }}" data-paid-months="{{ ob.get('months_paid', 0) }}" data-type="{{ ob.type }}" data-promised="{{ (ob.get('promised_date') or '') if ob.get('is_utang') else '' }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg> Edit</button>
+        </div>
+      </div>
+    </div>
+
+    {% if not ob.is_completed and ob.status == 'Pending' %}
+    <div class="mt-3">
+      <a href="{{ url_for('record') }}?amount={{ '%.2f'|format(ob.get('per_month', ob.amount)) }}&category={{ ob.category|urlencode if ob.category else ('Debt+Payment' if badge_cls=='recv' else 'Bills+%26+Utilities') }}&note={{ ob.name|urlencode }}&obligation_id={{ ob.id }}&type={{ 'INCOME' if badge_cls=='recv' else 'EXPENSE' }}&tab={{ badge_cls }}"
+         style="display:block;text-align:center;font-size:12px;padding:10px;border-radius:10px;text-decoration:none;font-weight:700;
+                background:{{ 'rgba(2,132,199,.1)' if badge_cls=='bill' else 'rgba(220,38,38,.1)' if badge_cls=='debt' else 'rgba(22,163,74,.1)' }};
+                color:{{ 'var(--blue)' if badge_cls=='bill' else 'var(--red)' if badge_cls=='debt' else 'var(--green)' }};">
+        {{ 'Receive Now' if badge_cls=='recv' else 'Pay Now' }}
+      </a>
+    </div>
+    {% endif %}
+  </div>
+
+  {# ── SCHEDULE & HISTORY (request #4) ──
+     On every recurring card, in Active and Completed alike: each unpaid row
+     links to Record with that period's amount, so paying ahead is the same
+     flow as paying now. #}
+  {% set ob_type = 'INCOME' if badge_cls=='recv' else 'EXPENSE' %}
+  {% set ob_cat = ob.category|urlencode if ob.category else ('Debt+Payment' if badge_cls=='recv' else 'Bills+%26+Utilities') %}
+  {% if ob.get('schedule') or ob.get('history') or ob.get('earlier_paid') %}
+  <div style="border-top:1px solid var(--border);padding:12px 16px;">
+    <details>
+      <summary style="font-size:12px;font-weight:700;color:var(--blue);cursor:pointer;outline:none;list-style:none;display:flex;justify-content:space-between;align-items:center;">
+        <span>{{ 'View Payment Schedule' if ob.get('schedule') else 'Payment History' }}</span><span style="font-size:16px;">▾</span>
+      </summary>
+      {% if ob.get('schedule') %}
+      <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px;">
+        {% for r in ob.schedule %}
+        <div class="ob-sched-row">
+          <div style="font-size:12px;font-weight:700;color:{{ 'var(--muted)' if r.paid else 'var(--text)' }}">
+            Payment {{ r.number }}
+            <span style="font-size:11px;font-weight:normal;display:block;color:var(--muted);margin-top:2px;">{{ r.due_display }}</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <div style="font-size:13px;font-weight:700;color:{{ 'var(--muted)' if r.paid else 'var(--blue)' }}">{{ current_user.currency }}{{ "{:,.2f}".format(r.amount) }}</div>
+            {% if r.paid %}
+              <span style="color:var(--green);font-size:12px;font-weight:700;">✓ Paid</span>
+            {% else %}
+              <a href="{{ url_for('record') }}?amount={{ '%.2f'|format(r.amount) }}&category={{ ob_cat }}&note={{ ob.name|urlencode }}+-+Payment+{{ r.number }}&obligation_id={{ ob.id }}&type={{ ob_type }}&tab={{ badge_cls }}"
+                 style="font-size:11px;padding:6px 12px;border-radius:8px;background:var(--blue-solid);color:#fff;text-decoration:none;font-weight:700;text-transform:uppercase;">
+                {{ 'Receive' if badge_cls=='recv' else 'Pay' }}
+              </a>
+            {% endif %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+      <div class="ob-hist">
+        <div class="ob-hist-title">Payment history</div>
+        {% for h in ob.get('history', []) %}
+        <div class="ob-hist-row">
+          <span>{{ h.date_display }} · {{ h.acct }}{% if h.fee %} <em>(+{{ current_user.currency }}{{ "{:,.2f}".format(h.fee) }} fee)</em>{% endif %}</span>
+          <span>{{ current_user.currency }}{{ "{:,.2f}".format(h.amount) }}</span>
+        </div>
+        {% endfor %}
+        {% if ob.get('earlier_paid') %}
+        <div class="ob-hist-row">
+          <span>Earlier payments</span>
+          <span>{{ current_user.currency }}{{ "{:,.2f}".format(ob.earlier_paid) }}</span>
+        </div>
+        {% endif %}
+        {% if not ob.get('history') and not ob.get('earlier_paid') %}
+        <div style="font-size:12px;color:var(--muted);">No payments yet.</div>
+        {% endif %}
+      </div>
+    </details>
+  </div>
+  {% endif %}
+</div>
+{% endmacro %}
+
+{# ── FREEZE PANE TABS ── #}
+<div class="page-head">
+  <div>
+    <h1>Bills & Debts</h1>
+    <p>Your bills, what you owe, and what others owe you.</p>
+  </div>
+</div>
+<div class="sticky-top-section">
+  <div class="sec-title mt-0 page-title-sm">Obligations & Bills</div>
+  <div class="swipe-tabs" id="mainTabs" style="margin-bottom:8px; display:flex; justify-content:space-between; gap:4px; padding:4px;">
+    <div class="swipe-tab" id="tab-bill" onclick="switchTab('bill')" style="flex:1; display:flex; align-items:center; gap:6px; justify-content:center; padding:10px 0;">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg> Bills
+    </div>
+    <div class="swipe-tab" id="tab-debt" onclick="switchTab('debt')" style="flex:1; display:flex; align-items:center; gap:6px; justify-content:center; padding:10px 0;">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--red)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="16 12 12 8 8 12"></polyline><line x1="12" y1="16" x2="12" y2="8"></line></svg> I Owe
+    </div>
+    <div class="swipe-tab" id="tab-recv" onclick="switchTab('recv')" style="flex:1; display:flex; align-items:center; gap:6px; justify-content:center; padding:10px 0;">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--green)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="8 12 12 16 16 12"></polyline><line x1="12" y1="8" x2="12" y2="16"></line></svg> Owes Me
+    </div>
+  </div>
+
+  <div class="d-flex justify-content-center mt-3 mb-2" style="background:var(--surface2); border-radius:12px; padding:4px; border:1px solid var(--border);">
+      <a href="#" onclick="window.location.href='?status=active' + window.location.hash; return false;" style="flex:1; text-align:center; padding:8px; font-size:13px; font-weight:700; border-radius:8px; text-decoration:none; color: {{ '#fff' if current_view != 'completed' else 'var(--muted)' }}; background: {{ 'var(--blue-solid)' if current_view != 'completed' else 'transparent' }};">Active</a>
+      <a href="#" onclick="window.location.href='?status=completed' + window.location.hash; return false;" style="flex:1; text-align:center; padding:8px; font-size:13px; font-weight:700; border-radius:8px; text-decoration:none; color: {{ '#fff' if current_view == 'completed' else 'var(--muted)' }}; background: {{ 'var(--blue-solid)' if current_view == 'completed' else 'transparent' }};">Completed</a>
+  </div>
+
+  <div class="d-flex justify-content-between align-items-center mb-2" style="gap:8px;">
+    <div onclick="openTypeSheet()" style="flex:1; height:40px; padding:0 14px; border-radius:10px; border:1.5px solid var(--border); background:var(--surface); display:flex; align-items:center; justify-content:space-between; cursor:pointer; touch-action:manipulation;">
+        <span id="obFilterLabel" style="font-size:14px; font-weight:700; color:var(--text);">All Types</span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+    </div>
+
+    <div class="d-flex gap-2 align-items-center flex-shrink-0">
+      <div id="btnSort" onclick="toggleObSort()" style="background:var(--surface2); border:1px solid var(--border); border-radius:8px; width:34px; height:34px; display:flex; align-items:center; justify-content:center; cursor:pointer; color:var(--text); transition:0.2s;" title="Sort Highest to Lowest">
+        <svg id="sortIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"></path><path d="M6 12h12"></path><path d="M9 18h6"></path></svg>
+      </div>
+      <div style="background:var(--surface2); border:1px solid var(--border); border-radius:8px; display:flex; overflow:hidden; cursor:pointer;">
+        <div id="btnCardView" onclick="setObView('card')" style="padding:6px 8px; background:var(--blue-solid); color:#fff; transition:0.2s;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="3" y1="9" x2="21" y2="9"></line><line x1="9" y1="21" x2="9" y2="9"></line></svg></div>
+        <div id="btnListView" onclick="setObView('list')" style="padding:6px 8px; color:var(--muted); transition:0.2s;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+{# ── BILLS ── #}
+<div class="tab-panel" id="panel-bill" style="padding-bottom: 180px; display:none;">
+  {# Credit cards with a statement balance to pay. Not obligations: the amount
+     and the due date come from the card account itself (app.card_view). #}
+  {% if card_payments and current_view != 'completed' %}
+  <div class="card-pay-block">
+    <div class="card-pay-title">Card payments</div>
+    {% for cp in card_payments %}
+    <div class="ff-card card-pay-row" data-card="{{ cp.id }}">
+      <div class="card-pay-main">
+        <div class="card-pay-avatar" style="background:{{ cp.color or '#0284c7' }}">{{ cp.name[0].upper() }}</div>
+        <div class="card-pay-info">
+          <div class="ob-title">{{ cp.name }}</div>
+          <div class="card-pay-sub">Statement balance · due {{ cp.statement.due_display }}</div>
+          {% if cp.statement.due_status != 'ok' %}
+          <div style="margin-top:6px">
+            {% if cp.statement.due_status=='overdue' %}<span class="due-overdue">⚠ Overdue</span>
+            {% elif cp.statement.due_status=='today' %}<span class="due-today">Due Today</span>
+            {% elif cp.statement.due_status=='soon' %}<span class="due-soon">Due Soon</span>{% endif %}
+          </div>
+          {% endif %}
+        </div>
+        <div class="card-pay-amt">{{ current_user.currency }}{{ "{:,.2f}".format(cp.statement.amount) }}</div>
+      </div>
+      <a class="card-pay-btn" href="{{ url_for('record') }}?type=TRANSFER&to_account_id={{ cp.id }}&amount={{ '%.2f'|format(cp.statement.amount) }}">Pay Card</a>
+    </div><!-- /card-pay-row -->
+    {% endfor %}
+  </div><!-- /card-pay-block -->
+  {% endif %}
+  {% for b in bills %}{{ ob_row(b,'bill') }}{% else %}<div class="text-center py-5 text-muted-ff" style="font-weight:600;">No records found.</div>{% endfor %}
+</div>
+
+{# ── I OWE ── #}
+<div class="tab-panel" id="panel-debt" style="padding-bottom: 180px; display:none;">
+  {% for d in debts %}{{ ob_row(d,'debt') }}{% else %}<div class="text-center py-5 text-muted-ff" style="font-weight:600;">No records found.</div>{% endfor %}
+</div>
+
+{# ── OWES ME ── #}
+<div class="tab-panel" id="panel-recv" style="padding-bottom: 180px; display:none;">
+  {% for r in receivables %}{{ ob_row(r,'recv') }}{% else %}<div class="text-center py-5 text-muted-ff" style="font-weight:600;">No records found.</div>{% endfor %}
+</div>
+
+{# ── FLOATING ACTION BUTTON (MULTI-MENU) ── #}
+<div class="fab-container" id="fabContainer">
+  <div class="fab-menu" id="fabMenu">
+    <div class="fab-menu-row" onclick="openCalculator(null); toggleFab();">
+      <span class="fab-label">Calculator</span>
+      <div class="fab-item" style="color:var(--text)">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect><line x1="8" y1="6" x2="16" y2="6"></line><line x1="16" y1="14" x2="16" y2="18"></line><path d="M16 10h.01"></path><path d="M12 10h.01"></path><path d="M8 10h.01"></path><path d="M12 14h.01"></path><path d="M8 14h.01"></path><path d="M12 18h.01"></path><path d="M8 18h.01"></path></svg>
+      </div>
+    </div>
+    <div class="fab-menu-row" onclick="showAddForm('RECEIVABLE'); toggleFab();">
+      <span class="fab-label">Add Owes Me</span>
+      <div class="fab-item" style="color:var(--green)">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="8 12 12 16 16 12"></polyline><line x1="12" y1="8" x2="12" y2="16"></line></svg>
+      </div>
+    </div>
+    <div class="fab-menu-row" onclick="showAddForm('DEBT'); toggleFab();">
+      <span class="fab-label">Add I Owe</span>
+      <div class="fab-item" style="color:var(--red)">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="16 12 12 8 8 12"></polyline><line x1="12" y1="16" x2="12" y2="8"></line></svg>
+      </div>
+    </div>
+    <div class="fab-menu-row" onclick="showAddForm('BILL'); toggleFab();">
+      <span class="fab-label">Add Bill</span>
+      <div class="fab-item" style="color:var(--blue)">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
+      </div>
+    </div>
+  </div>
+  <button class="fab-btn" id="fabMainBtn" onclick="toggleFab()">
+    <svg id="fabIcon" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+  </button>
+</div>
+
+{# ── ADD OBLIGATION MODAL (NATIVE UI, SCHEDULE FIRST) ── #}
+<div id="addObModal" class="onboarding-overlay" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.8);z-index:800;align-items:flex-end;justify-content:center">
+  <div style="background:var(--surface);border-radius:24px 24px 0 0;padding:24px 20px max(24px,env(safe-area-inset-bottom));width:100%;max-width:480px;max-height:92vh;overflow-y:auto">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+      <h6 style="font-weight:700;margin:0;font-size:18px" id="addFormTitle">Add Obligation</h6>
+      <button onclick="hideAddForm()" style="background:none;border:none;font-size:24px;cursor:pointer;color:var(--muted);touch-action:manipulation;padding:4px;line-height:1;margin-top:-6px;">✕</button>
+    </div>
+    <form action="{{ url_for('add_obligation') }}" method="POST" id="addObForm">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="type" id="obTypeHidden">
+      <input type="hidden" name="schedule_type" id="schedTypeVal" required>
+      <input type="hidden" name="install_mode" id="installModeVal" value="total">
+
+      {# ── SCHEDULE TYPE (NATIVE CHIPS) ── #}
+      <div id="obScheduleSelection">
+        <label style="font-size:13px;font-weight:700;color:var(--text);display:block;margin-bottom:8px">1. Select Schedule Type</label>
+        <div style="display:flex; flex-direction:column; gap:10px; margin-bottom:16px;" id="schedPicker">
+          <div class="sched-card" onclick="pickSched(this,'Exact Date')" style="min-height:50px;display:flex;align-items:center;padding:0 16px;font-size:14px;border-radius:16px;">
+            <div style="margin-right:16px;color:var(--blue);display:flex;"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg></div>
+            <div style="text-align:left;"><div style="font-weight:700;">One-Time / Planned</div><div style="font-size:11px;color:var(--muted)">Exact date payment</div></div>
+          </div>
+          <div class="sched-card" onclick="pickSched(this,'Installment')" style="min-height:50px;display:flex;align-items:center;padding:0 16px;font-size:14px;border-radius:16px;">
+            <div style="margin-right:16px;color:var(--amber);display:flex;"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line><path d="M8 14h.01"></path><path d="M12 14h.01"></path><path d="M16 14h.01"></path><path d="M8 18h.01"></path><path d="M12 18h.01"></path><path d="M16 18h.01"></path></svg></div>
+            <div style="text-align:left;"><div style="font-weight:700;">Installment</div><div style="font-size:11px;color:var(--muted)">Fixed duration</div></div>
+          </div>
+          <div class="sched-card" onclick="pickSched(this,'Continuous')" style="min-height:50px;display:flex;align-items:center;padding:0 16px;font-size:14px;border-radius:16px;">
+            <div style="margin-right:16px;color:var(--green);display:flex;"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 12c0-3.3-2.7-6-6-6-2 0-3.9 1-4.9 2.5L4 12"></path><path d="M4 12V6"></path><path d="M4 12h6"></path><path d="M6 12c0 3.3 2.7 6 6 6 2 0 3.9-1 4.9-2.5L20 12"></path><path d="M20 12v6"></path><path d="M20 12h-6"></path></svg></div>
+            <div style="text-align:left;"><div style="font-weight:700;">Continuous</div><div style="font-size:11px;color:var(--muted)">Subscription / Regular</div></div>
+          </div>
+        </div>
+      </div>
+
+      {# ── DETAILS SECTION (HIDDEN INITIALLY) ── #}
+      <div id="obDetailsSection" style="display:none; padding-top:16px; border-top:1.5px solid var(--border); margin-top:8px;">
+        <label style="font-size:13px;font-weight:700;color:var(--text);display:block;margin-bottom:6px">2. Details</label>
+        <input type="text" name="name" class="ff-input" placeholder="Description / Person's Name" required style="margin-bottom:12px !important; height:44px;">
+
+        <label style="font-size:12px;font-weight:700;color:var(--muted);display:block;margin-bottom:4px">Category</label>
+        <input type="hidden" name="category" id="catHiddenVal" value="Bills & Utilities">
+        <div onclick="document.getElementById('catSheetModal').style.display='flex'" style="height:48px; padding:0 14px; border-radius:10px; border:1.5px solid var(--border); background:var(--surface); display:flex; align-items:center; justify-content:space-between; cursor:pointer; margin-bottom:16px;">
+            <span id="catSheetLabel" style="font-size:14px; font-weight:700; color:var(--text);">Bills & Utilities</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+        </div>
+
+        <div id="amtSectionNormal">
+          <div class="amt-wrap mb-3" style="display:flex; align-items:center; position:relative;">
+            <span class="amt-prefix" style="font-size:18px">{{ current_user.currency }}</span>
+            <input type="text" inputmode="decimal" name="amount" id="obAmount" class="ff-input amt-input mb-0" style="padding-right: 50px;" placeholder="0.00" onblur="calcAmount(this)">
+            <button type="button" onclick="openCalculator('obAmount')" style="position:absolute; right:8px; background:var(--surface2); border:1px solid var(--border); border-radius:10px; width:40px; height:40px; display:flex; align-items:center; justify-content:center; cursor:pointer; color:var(--blue); transition:0.2s;">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect><line x1="8" y1="6" x2="16" y2="6"></line><line x1="16" y1="14" x2="16" y2="18"></line><path d="M16 10h.01"></path><path d="M12 10h.01"></path><path d="M8 10h.01"></path><path d="M12 14h.01"></path><path d="M8 14h.01"></path><path d="M12 18h.01"></path><path d="M8 18h.01"></path></svg>
+            </button>
+          </div>
+        </div>
+
+        <div id="uiExact" style="display:none">
+          <label style="font-size:12px;font-weight:700;color:var(--muted);display:block;margin-bottom:6px">Due Date (Optional)</label>
+          <input type="date" name="exact_date" class="ff-input">
+        </div>
+
+        <div id="uiInstall" style="display:none">
+          <div class="swipe-tabs" style="margin-bottom:12px">
+            <div class="swipe-tab active" id="instTabTotal" onclick="switchInstallTab('total')">Enter Total</div>
+            <div class="swipe-tab" id="instTabMonthly" onclick="switchInstallTab('monthly')">Enter Monthly</div>
+          </div>
+          <div id="instTotalSection">
+            <label style="font-size:12px;font-weight:600;color:var(--muted)">Total Amount</label>
+            <div class="amt-wrap mb-2" style="display:flex; align-items:center; position:relative;">
+              <span class="amt-prefix" style="font-size:16px">{{ current_user.currency }}</span>
+              <input type="text" inputmode="decimal" name="total_amount" id="installTotal" class="ff-input amt-input mb-0" style="padding-right: 50px;" placeholder="e.g. 60,000" oninput="computeMonthsLeft()" onblur="calcAmount(this); computeMonthsLeft();">
+              <button type="button" onclick="openCalculator('installTotal')" style="position:absolute; right:8px; background:var(--surface2); border:1px solid var(--border); border-radius:10px; width:40px; height:40px; display:flex; align-items:center; justify-content:center; cursor:pointer; color:var(--blue); transition:0.2s;">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect><line x1="8" y1="6" x2="16" y2="6"></line><line x1="16" y1="14" x2="16" y2="18"></line><path d="M16 10h.01"></path><path d="M12 10h.01"></path><path d="M8 10h.01"></path><path d="M12 14h.01"></path><path d="M8 14h.01"></path><path d="M12 18h.01"></path><path d="M8 18h.01"></path></svg>
+              </button>
+            </div>
+            <label style="font-size:12px;font-weight:600;color:var(--muted)">Duration (months)</label>
+            <input type="number" name="duration" id="installDuration" class="ff-input" min="1" placeholder="e.g. 12" oninput="computeMonthsLeft()">
+          </div>
+          <div id="instMonthlySection" style="display:none">
+            <label style="font-size:12px;font-weight:600;color:var(--muted)">Monthly Payment</label>
+            <div class="amt-wrap mb-2" style="display:flex; align-items:center; position:relative;">
+              <span class="amt-prefix" style="font-size:16px">{{ current_user.currency }}</span>
+              <input type="text" inputmode="decimal" name="amount_monthly" id="installMonthlyAmt" class="ff-input amt-input mb-0" style="padding-right: 50px;" placeholder="e.g. 5,000" oninput="computeMonthsLeft()" onblur="calcAmount(this); computeMonthsLeft();">
+              <button type="button" onclick="openCalculator('installMonthlyAmt')" style="position:absolute; right:8px; background:var(--surface2); border:1px solid var(--border); border-radius:10px; width:40px; height:40px; display:flex; align-items:center; justify-content:center; cursor:pointer; color:var(--blue); transition:0.2s;">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect><line x1="8" y1="6" x2="16" y2="6"></line><line x1="16" y1="14" x2="16" y2="18"></line><path d="M16 10h.01"></path><path d="M12 10h.01"></path><path d="M8 10h.01"></path><path d="M12 14h.01"></path><path d="M8 14h.01"></path><path d="M12 18h.01"></path><path d="M8 18h.01"></path></svg>
+              </button>
+            </div>
+            <label style="font-size:12px;font-weight:600;color:var(--muted)">Duration (months)</label>
+            <input type="number" name="duration_monthly" id="installDurationM" class="ff-input" min="1" placeholder="e.g. 12" oninput="computeMonthsLeft()">
+          </div>
+
+          <label style="font-size:12px;font-weight:600;color:var(--muted)">Due Day of Month (1-31)</label>
+          <input type="number" name="day_of_month" class="ff-input" min="1" max="31" placeholder="e.g. 15">
+        </div>
+        <div id="uiCont" style="display:none">
+          <label style="font-size:12px;font-weight:700;color:var(--muted);margin-bottom:8px;display:block">Billing Frequency</label>
+          <input type="hidden" name="frequency" id="contFreqVal" value="Monthly">
+          <div class="picker-grid-3" id="freqPicker" style="margin-bottom:12px">
+            <div class="sched-card" onclick="pickFreq(this,'Daily')"><div style="display:flex;justify-content:center;margin-bottom:6px;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line><path d="M12 15h.01"></path></svg></div><div style="font-size:12px;font-weight:700">Daily</div></div>
+            <div class="sched-card" onclick="pickFreq(this,'Weekly')"><div style="display:flex;justify-content:center;margin-bottom:6px;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line><path d="M8 15h8"></path></svg></div><div style="font-size:12px;font-weight:700">Weekly</div></div>
+            <div class="sched-card active" onclick="pickFreq(this,'Monthly')"><div style="display:flex;justify-content:center;margin-bottom:6px;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line><path d="M8 14h.01"></path><path d="M12 14h.01"></path><path d="M16 14h.01"></path><path d="M8 18h.01"></path><path d="M12 18h.01"></path><path d="M16 18h.01"></path></svg></div><div style="font-size:12px;font-weight:700">Monthly</div></div>
+          </div>
+          <div id="uiWeekDay" style="display:none">
+            <label style="font-size:12px;font-weight:600;color:var(--muted)">Which day of the week?</label>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px">
+              {% for d in ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'] %}
+              <div class="day-chip" onclick="pickDay(this,'{{ d }}')">{{ d }}</div>
+              {% endfor %}
+            </div>
+            <input type="hidden" name="day_of_week" id="dayOfWeekVal">
+          </div>
+          <div id="uiMonthDay">
+            <label style="font-size:12px;font-weight:600;color:var(--muted)">Which day of month?</label>
+            <input type="number" name="day_of_month" class="ff-input mb-3" min="1" max="31" placeholder="e.g. 5">
+          </div>
+        </div>
+
+        <div id="uiSharedStart" style="display:none">
+          <label style="font-size:12px;font-weight:700;color:var(--text);margin-bottom:6px;display:block;">Start Date (For Tracking)</label>
+          <input type="date" name="start_date" class="ff-input mb-3">
+        </div>
+
+        <div id="uiAlreadyPaid" style="display:none;background:var(--surface2);border-radius:12px;padding:12px;border:1px solid var(--border);margin-bottom:12px">
+          <label style="font-size:12px;font-weight:700;color:var(--blue);display:block;margin-bottom:6px">Total Already Paid (Critical for Tracker)</label>
+          <div class="amt-wrap mb-0" style="display:flex; align-items:center; position:relative;">
+            <span class="amt-prefix" style="font-size:16px">{{ current_user.currency }}</span>
+            <input type="text" inputmode="decimal" name="amount_paid_initial" id="alreadyPaid" class="ff-input amt-input mb-0" style="padding-right: 50px;" placeholder="0.00" oninput="computeMonthsLeft()" onblur="calcAmount(this); computeMonthsLeft();">
+            <button type="button" onclick="openCalculator('alreadyPaid')" style="position:absolute; right:8px; background:var(--surface2); border:1px solid var(--border); border-radius:10px; width:40px; height:40px; display:flex; align-items:center; justify-content:center; cursor:pointer; color:var(--blue); transition:0.2s;">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect><line x1="8" y1="6" x2="16" y2="6"></line><line x1="16" y1="14" x2="16" y2="18"></line><path d="M16 10h.01"></path><path d="M12 10h.01"></path><path d="M8 10h.01"></path><path d="M12 14h.01"></path><path d="M8 14h.01"></path><path d="M12 18h.01"></path><path d="M8 18h.01"></path></svg>
+            </button>
+          </div>
+          <div id="monthsLeftInfo" style="font-size:12px;color:var(--blue);margin-top:8px;font-weight:700;display:none;line-height:1.4;"></div>
+          <div style="font-size:11px;color:var(--muted);margin-top:6px;line-height:1.4;"><strong>Important:</strong> The system strictly uses this amount to calculate your next due date, NOT the calendar. If you started last year, enter the total historical amount paid to sync the tracker.</div>
+        </div>
+
+        {# Shown for I Owe / Owes Me only (showAddForm). Hidden, not disabled:
+           the server drops it for a bill. #}
+        <div id="uiPromised" style="display:none">
+          <label for="obPromised" style="font-size:12px;font-weight:700;color:var(--muted);display:block;margin-bottom:6px">Promised date (Optional)</label>
+          <input type="date" name="promised_date" id="obPromised" class="ff-input">
+        </div>
+
+        <button type="submit" class="btn-primary mt-2" id="saveObBtn">Save Obligation</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{# ── DELETE CONFIRM (WITH TAB STATE) ── #}
+<div id="delObModal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.8);z-index:9000;align-items:center;justify-content:center">
+  <div class="ff-card" style="margin:20px;padding:24px;width:100%;max-width:300px;border-radius:20px;text-align:center">
+    <div style="margin-bottom:16px;color:var(--red);display:flex;justify-content:center;"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></div>
+    <div style="font-weight:700;font-size:15px;margin-bottom:6px">Delete this?</div>
+    <div style="font-size:13px;color:var(--muted);margin-bottom:18px" id="delObLabel">This cannot be undone.</div>
+    <div class="d-flex gap-2">
+      <button class="btn-outline" style="flex:1;min-height:46px" onclick="closeDelModal()">Cancel</button>
+      <form id="delObForm" method="POST" style="flex:1">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="tab" id="delObTab">
+        <button type="submit" style="width:100%;min-height:46px;border:none;border-radius:var(--ri);background:var(--red);color:#fff;font-weight:700;font-size:14px;cursor:pointer;font-family:var(--font)">Delete</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+{# ── NATIVE BOTTOM SHEET PARA SA TYPE FILTER ── #}
+<div id="typeSheetModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,.6); z-index:10000; align-items:flex-end; justify-content:center; backdrop-filter:blur(3px);">
+    <div style="background:var(--surface); width:100%; max-width:500px; border-radius:24px 24px 0 0; padding:24px 20px; animation: slideUp 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); box-shadow:0 -10px 40px rgba(0,0,0,0.1);">
+        <div style="width:40px; height:5px; border-radius:5px; background:var(--border); margin:0 auto 20px;"></div>
+        <h6 style="font-weight:700; margin-bottom:16px; text-align:center; font-size:16px;">Filter by Type</h6>
+        <div style="display:flex; flex-direction:column; gap:10px;" id="typeSheetOptions">
+            <div class="sheet-opt active" onclick="applyObFilter('ALL', 'All Types', this)">All Types</div>
+            <div class="sheet-opt" onclick="applyObFilter('Exact Date', 'One-Time', this)">One-Time</div>
+            <div class="sheet-opt" onclick="applyObFilter('Installment', 'Installment', this)">Installment</div>
+            <div class="sheet-opt" onclick="applyObFilter('Continuous', 'Continuous', this)">Continuous</div>
+        </div>
+        <button type="button" onclick="closeTypeSheet()" class="btn-outline w-100 mt-3" style="min-height:48px; border-radius:14px; font-weight:700;">Cancel</button>
+    </div>
+</div>
+
+<div id="calcModal" class="onboarding-overlay" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.85);z-index:9000;align-items:flex-end;justify-content:center;backdrop-filter:blur(3px);">
+  <div style="background:var(--surface);border-radius:24px 24px 0 0;padding:24px;width:100%;max-width:400px;box-shadow:0 -10px 40px rgba(0,0,0,0.2);">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <h6 style="font-weight:700;margin:0;">Calculator</h6>
+      <button type="button" onclick="closeCalculator()" style="background:none;border:none;font-size:24px;color:var(--muted);padding:0;cursor:pointer;">✕</button>
+    </div>
+
+    <div style="background:var(--surface2);border-radius:14px;padding:16px;margin-bottom:16px;border:1.5px solid var(--border);text-align:right;font-size:32px;font-weight:700;overflow-x:auto;white-space:nowrap;min-height:70px;display:flex;align-items:center;justify-content:flex-end;letter-spacing:1px;" id="calcDisplay">0</div>
+
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;">
+      <button type="button" class="calc-btn calc-action" onclick="calcPress('C')">C</button>
+      <button type="button" class="calc-btn calc-action" onclick="calcPress('⌫')">⌫</button>
+      <button type="button" class="calc-btn calc-op" onclick="calcPress('/')">÷</button>
+      <button type="button" class="calc-btn calc-op" onclick="calcPress('*')">×</button>
+
+      <button type="button" class="calc-btn" onclick="calcPress('7')">7</button>
+      <button type="button" class="calc-btn" onclick="calcPress('8')">8</button>
+      <button type="button" class="calc-btn" onclick="calcPress('9')">9</button>
+      <button type="button" class="calc-btn calc-op" onclick="calcPress('-')">−</button>
+
+      <button type="button" class="calc-btn" onclick="calcPress('4')">4</button>
+      <button type="button" class="calc-btn" onclick="calcPress('5')">5</button>
+      <button type="button" class="calc-btn" onclick="calcPress('6')">6</button>
+      <button type="button" class="calc-btn calc-op" onclick="calcPress('+')">+</button>
+
+      <button type="button" class="calc-btn" onclick="calcPress('1')">1</button>
+      <button type="button" class="calc-btn" onclick="calcPress('2')">2</button>
+      <button type="button" class="calc-btn" onclick="calcPress('3')">3</button>
+      <button type="button" class="calc-btn calc-equals" style="grid-row:span 2" onclick="calcEvaluate()">=</button>
+
+      <button type="button" class="calc-btn" style="grid-column:span 2" onclick="calcPress('0')">0</button>
+      <button type="button" class="calc-btn" onclick="calcPress('.')">.</button>
+    </div>
+
+    <button type="button" id="calcUseBtn" class="btn-primary mt-3 w-100" onclick="calcDone()" style="min-height:54px;font-size:15px;letter-spacing:1px;">USE AMOUNT</button>
+  </div>
+</div>
+
+{# ── EDIT OBLIGATION (request #3) ── #}
+<div id="editObModal" class="onboarding-overlay" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.8);z-index:850;align-items:flex-end;justify-content:center" onclick="if(event.target===this) this.style.display='none';">
+  <div style="background:var(--surface);border-radius:24px 24px 0 0;padding:24px 20px max(24px,env(safe-area-inset-bottom));width:100%;max-width:480px;max-height:92vh;overflow-y:auto">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <h6 style="font-weight:700;margin:0;font-size:18px">Edit</h6>
+      <button type="button" onclick="document.getElementById('editObModal').style.display='none'" style="background:none;border:none;font-size:24px;cursor:pointer;color:var(--muted);padding:4px;line-height:1;">✕</button>
+    </div>
+    <form method="POST" id="editObForm" action="">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="eo-label">Name</label>
+      <input type="text" name="name" class="ff-input" maxlength="120" required>
+
+      <label class="eo-label">Category</label>
+      <select name="category" class="ff-input">
+        <option value="Bills & Utilities">Bills & Utilities</option>
+        <option value="Debt Payment">Debt Payment</option>
+        <option value="Savings / Investment">Savings / Investment</option>
+        <option value="Others">Others</option>
+      </select>
+
+      <div id="eoAmountWrap">
+        <label class="eo-label">Amount per payment ({{ current_user.currency }})</label>
+        <input type="text" inputmode="decimal" name="amount" class="ff-input" placeholder="0.00">
+      </div>
+
+      <div id="eoInstallWrap" style="display:none">
+        <label class="eo-label">Total amount ({{ current_user.currency }})</label>
+        <input type="text" inputmode="decimal" name="total_amount" class="ff-input" placeholder="0.00">
+        <label class="eo-label">Duration (months)</label>
+        <input type="number" name="duration" class="ff-input" min="1" max="600">
+        <div id="eoPaidHint" style="font-size:12px;color:var(--muted);margin:-6px 0 12px;"></div>
+      </div>
+
+      <div id="eoDueWrap" style="display:none">
+        <label class="eo-label">Due date</label>
+        <input type="date" name="due_date" class="ff-input">
+      </div>
+
+      <div id="eoDomWrap" style="display:none">
+        <label class="eo-label">Due day of the month (1-31)</label>
+        <input type="number" name="day_of_month" class="ff-input" min="1" max="31">
+      </div>
+
+      <div id="eoPromisedWrap" style="display:none">
+        <label class="eo-label">Promised date (leave blank for none)</label>
+        <input type="date" name="promised_date" class="ff-input">
+      </div>
+
+      <div style="font-size:12px;color:var(--muted);margin:-4px 0 14px;line-height:1.5">
+        Payments already made stay counted at their old amount. To change the schedule type or frequency, create a new one.
+      </div>
+      <button type="submit" class="btn-primary">Save Changes</button>
+    </form>
+    {# Delete lives here now, not on every card. openEditOb() copies the id
+       and name onto it as data attributes; the delegated listener reads them. #}
+    <button type="button" class="ob-del-btn" id="eoDeleteBtn" data-id="" data-name=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg> Delete</button>
+  </div>
+</div>
+
+{# ── REMINDER MESSAGE (Owes Me) ── a message to copy or share; nothing is sent
+   from here and nothing is saved. #}
+<div id="remindModal" class="onboarding-overlay" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.8);z-index:850;align-items:flex-end;justify-content:center" onclick="if(event.target===this) this.style.display='none';">
+  <div style="background:var(--surface);border-radius:24px 24px 0 0;padding:24px 20px max(24px,env(safe-area-inset-bottom));width:100%;max-width:480px;max-height:92vh;overflow-y:auto">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <h6 style="font-weight:700;margin:0;font-size:18px">Reminder message</h6>
+      <button type="button" aria-label="Close" onclick="document.getElementById('remindModal').style.display='none'" style="background:none;border:none;font-size:24px;cursor:pointer;color:var(--muted);padding:4px;line-height:1;">✕</button>
+    </div>
+    <label class="eo-label" for="remindText">Edit it if you like, then copy or share</label>
+    <textarea id="remindText" class="ff-input remind-text" rows="5"></textarea>
+    <div class="d-flex gap-2">
+      <button type="button" class="btn-primary" id="remindCopyBtn" style="flex:1">Copy</button>
+      <button type="button" class="btn-outline" id="remindShareBtn" style="display:none;flex:1">Share</button>
+    </div>
+    <div id="remindCopied" class="remind-copied" role="status" aria-live="polite"></div>
+  </div>
+</div>
+
+{# ── CATEGORY BOTTOM SHEET ── #}
+<div id="catSheetModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,.6); z-index:10000; align-items:flex-end; justify-content:center; backdrop-filter:blur(3px);" onclick="if(event.target===this) this.style.display='none';">
+    <div style="background:var(--surface); width:100%; max-width:500px; border-radius:24px 24px 0 0; padding:24px 20px; animation: slideUp 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); box-shadow:0 -10px 40px rgba(0,0,0,0.1);">
+        <div style="width:40px; height:5px; border-radius:5px; background:var(--border); margin:0 auto 20px;"></div>
+        <h6 style="font-weight:700; margin-bottom:16px; text-align:center; font-size:16px;">Select Category</h6>
+        <div style="display:flex; flex-direction:column; gap:10px;">
+            <div class="sheet-opt active" onclick="applyCatSheet('Bills & Utilities', this)">Bills & Utilities</div>
+            <div class="sheet-opt" onclick="applyCatSheet('Debt Payment', this)">Debt Payment</div>
+            <div class="sheet-opt" onclick="applyCatSheet('Savings / Investment', this)">Savings / Investment</div>
+            <div class="sheet-opt" onclick="applyCatSheet('Others', this)">Others</div>
+        </div>
+        <button type="button" onclick="document.getElementById('catSheetModal').style.display='none'" class="btn-outline w-100 mt-3" style="min-height:48px; border-radius:14px; font-weight:700;">Cancel</button>
+    </div>
+</div>
+
+<style>
+.calc-btn { background:var(--surface); border:1.5px solid var(--border); border-radius:14px; font-size:24px; font-weight:700; color:var(--text); height:60px; display:flex; align-items:center; justify-content:center; cursor:pointer; touch-action:manipulation; transition:transform 0.1s; font-family:var(--font); box-shadow:0 2px 4px rgba(0,0,0,0.02); }
+.calc-btn:active { transform:scale(0.92); background:var(--surface2); }
+.calc-op { color:var(--blue); background:rgba(2,132,199,0.08); border-color:rgba(2,132,199,0.2); }
+.calc-action { color:var(--red); background:rgba(220,38,38,0.08); border-color:rgba(220,38,38,0.2); }
+.calc-equals { background:var(--blue-solid); color:#fff; border:none; box-shadow:0 4px 12px rgba(2,132,199,0.3); }
+
+.picker-grid-3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.sched-card{background:var(--surface2);border:1.5px solid var(--border);border-radius:14px;padding:12px 6px;text-align:center;cursor:pointer;transition:all .15s;touch-action:manipulation}
+.sched-card:active{transform:scale(.93)}
+.sched-card.active{border-color:var(--blue);background:rgba(2,132,199,.08)}
+.day-chip{background:var(--surface2);border:1.5px solid var(--border);border-radius:8px;padding:7px 10px;font-size:12px;font-weight:700;cursor:pointer;touch-action:manipulation;transition:all .15s}
+.day-chip.active{background:var(--blue-solid);color:#fff;border-color:var(--blue)}
+.text-muted-ff{color:var(--muted);font-size:14px;text-align:center;padding:12px 0}
+
+.ob-progress{margin-top:8px;font-size:12px;color:var(--muted)}
+.ob-sched-row{display:flex;justify-content:space-between;align-items:center;padding:12px;background:var(--surface2);border-radius:12px;border:1px solid var(--border)}
+.ob-hist{margin-top:14px;padding-top:12px;border-top:1px dashed var(--border)}
+.ob-hist-title{font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px}
+.ob-hist-row{display:flex;justify-content:space-between;gap:10px;font-size:12px;padding:5px 0}
+.ob-hist-row em{font-style:normal;color:var(--muted);font-size:11px}
+.eo-label{font-size:12px;font-weight:700;color:var(--muted);display:block;margin-bottom:4px}
+body.ob-list-mode .ob-item .ob-progress{display:none!important}
+
+/* "N periods behind" -- amber, not red: this is information, not an alarm.
+   The Overdue chip above already carries the warning. */
+.ob-behind{margin-top:8px;padding:7px 10px;border-radius:9px;font-size:12px;line-height:1.45;
+  background:rgba(217,119,6,.10);color:var(--amber);border:1px solid rgba(217,119,6,.22)}
+.ob-behind strong{font-weight:700}
+body.ob-list-mode .ob-item .ob-behind{display:none!important}
+
+/* FILTER CHIPS */
+.f-chip { background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:6px 12px; font-size:12px; font-weight:700; color:var(--muted); cursor:pointer; white-space:nowrap; transition:0.2s; }
+.f-chip.active { background:var(--blue-solid); color:#fff; border-color:var(--blue); }
+.filter-scroll::-webkit-scrollbar { display:none; }
+
+/* LIST VIEW COMPACT MODE */
+body.ob-list-mode .ob-item { margin-bottom: 8px !important; border-left-width: 5px !important; box-shadow:var(--sh1)!important; }
+body.ob-list-mode .ob-item .ff-card-body { padding: 10px 14px !important; }
+body.ob-list-mode .ob-item .d-flex.justify-content-between.align-items-flex-start { align-items: center !important; }
+body.ob-list-mode .ob-item .ob-badge { display: none !important; }
+body.ob-list-mode .ob-item [style*="border-top:1px solid var(--border)"] { display: none !important; }
+body.ob-list-mode .ob-item .mt-3 { display: none !important; }
+body.ob-list-mode .ob-item .text-muted-desc { display: none !important; }
+
+/* FAB MULTI-MENU */
+.fab-container { position:fixed; bottom:90px; right:20px; z-index:800; display:flex; flex-direction:column; align-items:flex-end; gap:12px; pointer-events:none; }
+.fab-menu { display:flex; flex-direction:column; align-items:flex-end; gap:14px; opacity:0; pointer-events:none; transform:translateY(20px); transition:all 0.2s cubic-bezier(0.4, 0, 0.2, 1); }
+.fab-container.open .fab-menu { opacity:1; pointer-events:auto; transform:translateY(0); }
+.fab-menu-row { display:flex; align-items:center; gap:12px; cursor:pointer; }
+.fab-menu-row:active .fab-item { transform:scale(0.9); background:var(--surface2); }
+.fab-label { background:var(--surface); color:var(--text); font-size:13px; font-weight:700; padding:6px 12px; border-radius:8px; box-shadow:0 2px 8px rgba(0,0,0,0.1); border:1px solid var(--border); font-family:var(--font); }
+.fab-item { width:48px; height:48px; border-radius:50%; background:var(--surface); border:1px solid var(--border); box-shadow:0 4px 12px rgba(0,0,0,0.1); display:flex; align-items:center; justify-content:center; transition:transform 0.15s ease, background 0.15s; padding:0; margin:0; }
+.fab-btn { width:56px; height:56px; border-radius:50%; background:var(--blue-solid); color:#fff; border:none; box-shadow:0 6px 16px rgba(2,132,199,0.4); display:flex; align-items:center; justify-content:center; cursor:pointer; transition:transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), background 0.25s; padding:0; margin:0; outline:none; pointer-events:auto; }
+.fab-btn:active { transform:scale(0.92); }
+.fab-container.open .fab-btn { transform:rotate(45deg); background:var(--red); box-shadow:0 6px 16px rgba(220,38,38,0.4); }
+
+/* NATIVE BOTTOM SHEET STYLES */
+@keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+.sheet-opt { padding:16px; border-radius:14px; background:var(--surface2); font-weight:700; font-size:15px; color:var(--text); text-align:center; transition:all 0.15s ease; cursor:pointer; border:1.5px solid transparent; touch-action:manipulation; }
+.sheet-opt:active { transform:scale(0.96); }
+.sheet-opt.active { background:var(--blue-solid); color:#fff; border-color:var(--blue); box-shadow:0 4px 12px rgba(2,132,199,0.3); }
+</style>
+
+<script>
+var currentSort = 'amt-desc';
+
+function toggleObSort() {
+  var states = ['amt-desc', 'amt-asc', 'date-asc', 'date-desc'];
+  var idx = states.indexOf(currentSort);
+  currentSort = states[(idx + 1) % states.length];
+
+  var icon = document.getElementById('sortIcon');
+  if(currentSort.startsWith('amt')) {
+     icon.innerHTML = currentSort === 'amt-desc'
+       ? '<path d="M3 6h18"></path><path d="M6 12h12"></path><path d="M9 18h6"></path>'
+       : '<path d="M9 6h6"></path><path d="M6 12h12"></path><path d="M3 18h18"></path>';
+  } else {
+     icon.innerHTML = currentSort === 'date-asc'
+       ? '<circle cx="12" cy="12" r="10"></circle><polyline points="12 8 12 12 16 14"></polyline><path d="M16 4l4 4-4 4"></path>'
+       : '<circle cx="12" cy="12" r="10"></circle><polyline points="12 8 12 12 16 14"></polyline><path d="M8 20l-4-4 4-4"></path>';
+  }
+
+  ['bill', 'debt', 'recv'].forEach(function(tab) {
+    var container = document.getElementById('panel-' + tab);
+    if(!container) return;
+    var items = Array.from(container.querySelectorAll('.ob-item'));
+
+    if (items.length === 0) return;
+
+    items.sort(function(a, b) {
+      if(currentSort.startsWith('amt')) {
+        var valA = parseFloat(a.getAttribute('data-amount')) || 0;
+        var valB = parseFloat(b.getAttribute('data-amount')) || 0;
+        return currentSort === 'amt-desc' ? valB - valA : valA - valB;
+      } else {
+        var dateA = new Date(a.getAttribute('data-date')).getTime() || Infinity;
+        var dateB = new Date(b.getAttribute('data-date')).getTime() || Infinity;
+        return currentSort === 'date-asc' ? dateA - dateB : dateB - dateA;
+      }
+    });
+    items.forEach(function(el) { container.appendChild(el); });
+  });
+}
+
+function setObFilter(f) {
+  document.querySelectorAll('.ob-item').forEach(function(item) {
+    if (f === 'ALL' || item.getAttribute('data-sched') === f) {
+      item.style.display = 'block';
+    } else {
+      item.style.display = 'none';
+    }
+  });
+}
+
+function setObView(mode) {
+  var container = document.body;
+  if (mode === 'list') {
+    container.classList.add('ob-list-mode');
+    document.getElementById('btnListView').style.background = 'var(--blue-solid)';
+    document.getElementById('btnListView').style.color = '#fff';
+    document.getElementById('btnCardView').style.background = 'transparent';
+    document.getElementById('btnCardView').style.color = 'var(--muted)';
+  } else {
+    container.classList.remove('ob-list-mode');
+    document.getElementById('btnCardView').style.background = 'var(--blue-solid)';
+    document.getElementById('btnCardView').style.color = '#fff';
+    document.getElementById('btnListView').style.background = 'transparent';
+    document.getElementById('btnListView').style.color = 'var(--muted)';
+  }
+}
+
+function switchTab(tab){
+  ['bill','debt','recv'].forEach(function(t){
+    var elTab = document.getElementById('tab-'+t);
+    var elPan = document.getElementById('panel-'+t);
+    if(elTab) {
+        if(t===tab) elTab.classList.add('active');
+        else elTab.classList.remove('active');
+    }
+    if(elPan) {
+        if(t===tab) { elPan.classList.add('active'); elPan.style.display = 'block'; }
+        else { elPan.classList.remove('active'); elPan.style.display = 'none'; }
+    }
+  });
+  localStorage.setItem('ff_ob_tab', tab);
+}
+
+function initObligations() {
+  var savedTab = localStorage.getItem('ff_ob_tab') || 'bill';
+  switchTab(savedTab);
+}
+initObligations();
+
+function toggleFab() {
+  document.getElementById('fabContainer').classList.toggle('open');
+}
+
+var calcVal = '';
+var calcDisplay = document.getElementById('calcDisplay');
+var calcTargetInput = null;
+
+function openCalculator(inputId) {
+  if (!inputId) {
+    calcTargetInput = null;
+    // 🚨 Inalis ang calcVal = '0' para hindi mag-reset ang display
+    var btn = document.querySelector('#calcModal .btn-primary');
+    if(btn) btn.textContent = 'DONE';
+  } else {
+    calcTargetInput = document.getElementById(inputId);
+    // 🚨 Kukunin lang ang value kung may laman ang input field, kung wala, panatilihin ang huling calcVal
+    var inputVal = calcTargetInput.value.replace(/,/g, '');
+    if (inputVal && inputVal !== '0.00' && inputVal !== '0') {
+        calcVal = inputVal;
+    }
+    var btn = document.querySelector('#calcModal .btn-primary');
+    if(btn) btn.textContent = 'USE AMOUNT';
+  }
+  updateCalcDisplay();
+  document.getElementById('calcModal').style.display = 'flex';
+}
+
+function closeCalculator() {
+  document.getElementById('calcModal').style.display = 'none';
+}
+
+function calcPress(key) {
+  if (key === 'C') {
+    calcVal = '0';
+  } else if (key === '⌫') {
+    calcVal = calcVal.length > 1 ? calcVal.slice(0, -1) : '0';
+  } else {
+    if (calcVal === '0' && key !== '.') calcVal = key;
+    else calcVal += key;
+  }
+  updateCalcDisplay();
+}
+
+function calcEvaluate() {
+  try {
+    var expr = calcVal.replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-');
+    if (/^[0-9+\-*/.() ]+$/.test(expr)) {
+      var result = Function('return ' + expr)();
+      // 🚨 FIX: I-round off sa 2 decimal places at gawing Number para matanggal ang sobrang zeros
+      if (!isNaN(result)) calcVal = String(Number(result.toFixed(2)));
+    }
+  } catch(e) {}
+  updateCalcDisplay();
+}
+
+function calcDone() {
+  calcEvaluate();
+  var finalNum = parseFloat(calcVal);
+  if (calcTargetInput && !isNaN(finalNum) && finalNum >= 0) {
+    calcTargetInput.value = finalNum.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    if (calcTargetInput.oninput) calcTargetInput.oninput();
+  }
+  closeCalculator();
+}
+
+function updateCalcDisplay() {
+  var displayStr = calcVal.replace(/\*/g, ' × ').replace(/\//g, ' ÷ ').replace(/-/g, ' − ').replace(/\+/g, ' + ');
+  if(calcDisplay) calcDisplay.innerText = displayStr || '0';
+}
+
+function calcAmount(el) {
+  try {
+    var val = el.value.replace(/,/g, '');
+    if (/^[0-9+\-*/.() ]+$/.test(val)) {
+        var result = Function('return ' + val)();
+        if(!isNaN(result) && result >= 0) {
+            el.value = Number(result).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        }
+    }
+  } catch(e) {}
+}
+
+var typeLabels={BILL:'Add Bill',DEBT:'Add Debt',RECEIVABLE:'Add Receivable'};
+
+function showAddForm(type){
+  document.getElementById('obTypeHidden').value=type;
+  document.getElementById('addFormTitle').textContent=typeLabels[type]||'Add';
+  document.getElementById('addObForm').reset();
+  document.querySelectorAll('.sched-card').forEach(function(c){ c.classList.remove('active'); });
+  document.getElementById('obDetailsSection').style.display='none';
+  document.getElementById('schedTypeVal').value='';
+  document.getElementById('uiPromised').style.display = (type==='DEBT' || type==='RECEIVABLE') ? 'block' : 'none';
+  // A debt is not a utility bill. The form used to post 'Bills & Utilities'
+  // for every type, so money collected from a friend was reported as one.
+  var defCat = type === 'BILL' ? 'Bills & Utilities' : 'Debt Payment';
+  document.getElementById('catHiddenVal').value = defCat;
+  document.getElementById('catSheetLabel').innerText = defCat;
+  document.querySelectorAll('#catSheetModal .sheet-opt').forEach(function(opt){
+    opt.classList.toggle('active', opt.textContent.trim() === defCat);
+  });
+  document.getElementById('addObModal').style.display='flex';
+}
+function hideAddForm(){document.getElementById('addObModal').style.display='none';}
+document.getElementById('addObModal').addEventListener('click',function(e){if(e.target===document.getElementById('addObModal'))hideAddForm();});
+
+function pickSched(el, val){
+  document.querySelectorAll('#schedPicker .sched-card').forEach(function(c){ c.classList.remove('active'); });
+  el.classList.add('active');
+  document.getElementById('schedTypeVal').value=val;
+  document.getElementById('obDetailsSection').style.display='block';
+
+  document.getElementById('uiExact').style.display   = val==='Exact Date' ? 'block':'none';
+  document.getElementById('uiInstall').style.display = val==='Installment'? 'block':'none';
+  document.getElementById('uiCont').style.display    = val==='Continuous' ? 'block':'none';
+  document.getElementById('amtSectionNormal').style.display = val==='Installment' ? 'none':'block';
+
+  document.getElementById('uiSharedStart').style.display = (val==='Installment' || val==='Continuous') ? 'block' : 'none';
+  document.getElementById('uiAlreadyPaid').style.display = (val==='Installment' || val==='Continuous') ? 'block' : 'none';
+}
+
+var installMode='total';
+function switchInstallTab(mode){
+  installMode=mode;
+  document.getElementById('installModeVal').value = mode;
+  document.getElementById('instTabTotal').classList.toggle('active',mode==='total');
+  document.getElementById('instTabMonthly').classList.toggle('active',mode==='monthly');
+  document.getElementById('instTotalSection').style.display=mode==='total'?'block':'none';
+  document.getElementById('instMonthlySection').style.display=mode==='monthly'?'block':'none';
+  computeMonthsLeft();
+}
+
+function computeMonthsLeft(){
+  var total = 0; var dur = 0; var monthly = 0;
+  if(installMode==='total'){
+    total = parseFloat(document.getElementById('installTotal').value.replace(/,/g, ''))||0;
+    dur = parseInt(document.getElementById('installDuration').value)||0;
+    if(dur>0) monthly = total/dur;
+  } else {
+    monthly = parseFloat(document.getElementById('installMonthlyAmt').value.replace(/,/g, ''))||0;
+    dur = parseInt(document.getElementById('installDurationM').value)||0;
+    total = monthly * dur;
+  }
+
+  var paid = parseFloat(document.getElementById('alreadyPaid').value.replace(/,/g, ''))||0;
+  var box = document.getElementById('monthsLeftInfo');
+
+  if(total>0 && dur>0){
+    var html = 'Monthly Payment: {{ current_user.currency }}' + monthly.toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2});
+    if(paid>0){
+      var monthsPaid = Math.floor(paid/monthly);
+      var left = Math.max(dur - monthsPaid, 0);
+      html += '<br><span style="color:var(--text);font-weight:600;">Remaining: ' + left + ' months ({{ current_user.currency }}' + (total-paid).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2}) + ')</span>';
+    }
+    box.innerHTML = html;
+    box.style.display = 'block';
+  } else { box.style.display = 'none'; }
+}
+
+function pickFreq(el, val){
+  document.querySelectorAll('#freqPicker .sched-card').forEach(function(c){ c.classList.remove('active'); });
+  el.classList.add('active');
+  document.getElementById('contFreqVal').value=val;
+  document.getElementById('uiWeekDay').style.display=val==='Weekly'?'block':'none';
+  document.getElementById('uiMonthDay').style.display=val==='Monthly'?'block':'none';
+}
+function pickDay(el,val){
+  document.querySelectorAll('.day-chip').forEach(function(c){ c.classList.remove('active'); });
+  el.classList.add('active');
+  document.getElementById('dayOfWeekVal').value=val;
+}
+
+// Edit: delegated like Delete, reading values from data-* attributes.
+document.addEventListener('click', function (e) {
+  var b = e.target.closest ? e.target.closest('.ob-edit-btn') : null;
+  if (!b) return;
+  openEditOb(b.dataset);
+});
+
+function openEditOb(d) {
+  var f = document.getElementById('editObForm');
+  if (!f) return;
+  f.action = '/edit_obligation/' + d.id;
+  f.elements['name'].value = d.name || '';
+  var cat = f.elements['category'];
+  var known = Array.prototype.some.call(cat.options, function (o) { return o.value === d.category; });
+  if (d.category && !known) {
+    var o = document.createElement('option'); o.value = d.category; o.textContent = d.category; cat.appendChild(o);
+  }
+  cat.value = d.category || 'Others';
+  var inst = d.sched === 'Installment';
+  var exact = d.sched === 'Exact Date';
+  var monthly = d.sched === 'Continuous' && (d.freq || 'Monthly') === 'Monthly';
+  document.getElementById('eoAmountWrap').style.display = inst ? 'none' : 'block';
+  document.getElementById('eoInstallWrap').style.display = inst ? 'block' : 'none';
+  document.getElementById('eoDueWrap').style.display = exact ? 'block' : 'none';
+  document.getElementById('eoDomWrap').style.display = monthly ? 'block' : 'none';
+  f.elements['amount'].value = d.amount || '';
+  f.elements['total_amount'].value = d.total || '';
+  f.elements['duration'].value = d.duration || '';
+  f.elements['duration'].min = Math.max(parseInt(d.paidMonths || '0', 10), 1);
+  f.elements['due_date'].value = d.due || '';
+  f.elements['day_of_month'].value = (d.dom && d.dom !== '0') ? d.dom : '';
+  var utang = d.type === 'DEBT' || d.type === 'RECEIVABLE';
+  document.getElementById('eoPromisedWrap').style.display = utang ? 'block' : 'none';
+  f.elements['promised_date'].value = utang ? (d.promised || '') : '';
+  var paid = parseInt(d.paidMonths || '0', 10);
+  document.getElementById('eoPaidHint').textContent =
+    inst && paid > 0 ? paid + ' month(s) already paid; the duration cannot go below that.' : '';
+  var del = document.getElementById('eoDeleteBtn');
+  if (del) { del.dataset.id = d.id; del.dataset.name = d.name || ''; }
+  document.getElementById('editObModal').style.display = 'flex';
+}
+
+// Reminder message. Every piece is data read from the button's dataset and
+// put into the textarea as a value -- the name is never part of this source
+// and never parsed as HTML.
+function buildReminder(d) {
+  var msg = 'Hi ' + (d.name || '') + '! Friendly reminder: your balance is ' +
+            (d.amount || '') + ' as of ' + (d.today || '') + '.';
+  if (d.promised) msg += ' You promised to pay by ' + d.promised + '.';
+  return msg + ' Thank you!';
+}
+
+document.addEventListener('click', function (e) {
+  var b = e.target.closest ? e.target.closest('.ob-remind-btn') : null;
+  var modal = document.getElementById('remindModal');
+  if (!b || !modal) return;
+  document.getElementById('remindText').value = buildReminder(b.dataset);
+  document.getElementById('remindCopied').textContent = '';
+  // Share only where the browser can do it (phones, mostly).
+  document.getElementById('remindShareBtn').style.display = navigator.share ? '' : 'none';
+  modal.style.display = 'flex';
+});
+
+(function () {
+  var copyBtn = document.getElementById('remindCopyBtn');
+  var shareBtn = document.getElementById('remindShareBtn');
+  var text = document.getElementById('remindText');
+  var note = document.getElementById('remindCopied');
+  if (!copyBtn || !shareBtn || !text || !note) return;
+  var timer = null;
+  function say(words) {
+    note.textContent = words;
+    clearTimeout(timer);
+    timer = setTimeout(function () { note.textContent = ''; }, 2500);
+  }
+  // Older browsers and plain-HTTP pages have no navigator.clipboard.
+  function selectAndCopy() {
+    text.focus();
+    text.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
+    say(ok ? 'Copied' : 'Select the text and copy it');
+  }
+  copyBtn.addEventListener('click', function () {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text.value).then(function () { say('Copied'); }, selectAndCopy);
+    } else {
+      selectAndCopy();
+    }
+  });
+  shareBtn.addEventListener('click', function () {
+    if (!navigator.share) return;
+    // Rejects when the user closes the share sheet; that is not an error.
+    navigator.share({ text: text.value }).catch(function () {});
+  });
+})();
+
+// Delegated, so it survives Turbo navigation and never builds JS from a
+// name. The old inline onclick hand-rolled quote escaping around ob.name --
+// the wrong tool for a JS-in-HTML-attribute context, defeated by a backslash.
+document.addEventListener('click', function (e) {
+  var btn = e.target.closest ? e.target.closest('.ob-del-btn') : null;
+  if (!btn || !btn.dataset.id) return;
+  var sheet = document.getElementById('editObModal');
+  if (sheet) sheet.style.display = 'none';
+  confirmDelOb(btn.dataset.id, btn.dataset.name || '');
+});
+
+function confirmDelOb(id, name){
+  document.getElementById('delObTab').value = localStorage.getItem('ff_ob_tab') || 'bill';
+  document.getElementById('delObLabel').textContent='"'+name+'" will be permanently deleted.';
+  document.getElementById('delObForm').action='/delete_obligation/'+id;
+  document.getElementById('delObModal').style.display='flex';
+}
+function closeDelModal(){document.getElementById('delObModal').style.display='none';}
+
+function openTypeSheet() { document.getElementById('typeSheetModal').style.display = 'flex'; }
+function closeTypeSheet() { document.getElementById('typeSheetModal').style.display = 'none'; }
+
+function applyObFilter(val, label, el) {
+  document.getElementById('obFilterLabel').innerText = label;
+  document.querySelectorAll('.sheet-opt').forEach(function(opt){ opt.classList.remove('active'); });
+  el.classList.add('active');
+  closeTypeSheet();
+  setObFilter(val);
+}
+
+document.getElementById('typeSheetModal').addEventListener('click', function(e) {
+  if(e.target === this) closeTypeSheet();
+});
+
+function applyCatSheet(val, el) {
+  document.getElementById('catHiddenVal').value = val;
+  document.getElementById('catSheetLabel').innerText = val;
+  document.querySelectorAll('#catSheetModal .sheet-opt').forEach(function(opt){ opt.classList.remove('active'); });
+  el.classList.add('active');
+  document.getElementById('catSheetModal').style.display = 'none';
+}
+</script>
+{% endblock %}

@@ -1,0 +1,592 @@
+  {% extends "layout.html" %}
+  {% block content %}
+
+  {% if not section %}
+  {# ── SETTINGS MENU (list of sections) ── #}
+<div class="page-head">
+  <div>
+    <h1>Settings</h1>
+    <p>Your profile, security, alerts, categories and accounts.</p>
+  </div>
+</div>
+  <div class="sticky-top-section">
+    <div class="sec-title mt-0 page-title-sm">Settings</div>
+  </div>
+  {% set menu_items = [
+    ('profile',       '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>', 'Profile', 'Name & Currency'),
+    ('security',      '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>', 'Security', 'Password & PIN'),
+    ('notifications', '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>', 'Notification Settings', 'Manage Your Alerts'),
+    ('categories',    '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>', 'Custom Categories', 'Add or Rename Categories'),
+    ('accounts',      '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"></rect><line x1="1" y1="10" x2="23" y2="10"></line></svg>', 'Manage Accounts', 'Show/Hide Accounts'),
+    ('about',         '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>', 'About LedgrFlow', 'Mission, Walkthrough & Version'),
+  ] %}
+  <div class="ff-card" style="overflow:hidden">
+    {% for key, icon, label, sub in menu_items %}
+    <a href="{{ url_for('settings', section=key) }}" class="settings-menu-row" style="text-decoration:none">
+      <div class="settings-menu-icon">
+        {% if icon %}{{ icon | safe }}{% else %}
+          <svg width="20" height="20" viewBox="0 0 22 22" fill="none"><path d="M11 2C9 3.5 7 5.5 7 8c0 2.5 2 4 4 4s4 1.5 4 4c0 3-4 4-4 4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M11 0v2M11 20v2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+        {% endif %}
+      </div>
+      <div style="flex:1">
+        <div class="settings-menu-label">{{ label }}</div>
+        <div class="settings-menu-sub">{{ sub }}</div>
+      </div>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2.5" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
+    </a>
+    {% endfor %}
+    {% if is_owner %}
+    <a href="{{ url_for('admin') }}" class="settings-menu-row admin-link" style="text-decoration:none">
+      <div class="settings-menu-icon">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>
+      </div>
+      <div style="flex:1">
+        <div class="settings-menu-label">Admin</div>
+        <div class="settings-menu-sub">Users, Usage & Performance</div>
+      </div>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2.5" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
+    </a>
+    {% endif %}
+  </div>
+
+  <div style="padding:20px 0 8px">
+    {# Delete account sits under Log Out, behind a modal that asks for the password and the word DELETE. #}
+    <div id="delAccountModal" style="display:none;position:fixed;inset:0;z-index:9500;background:rgba(15,23,42,.6);align-items:flex-end;justify-content:center">
+      <div style="background:var(--surface);border-radius:24px 24px 0 0;padding:24px 20px max(24px,env(safe-area-inset-bottom));width:100%;max-width:480px">
+        <div style="font-weight:700;font-size:17px;color:var(--red);margin-bottom:8px">Delete Account</div>
+        <div style="font-size:13px;color:var(--muted);line-height:1.5;margin-bottom:14px">This permanently deletes your account and all of its data: accounts, transactions, bills, debts, budgets, goals and notifications. This cannot be undone.</div>
+        <form action="{{ url_for('delete_own_account') }}" method="POST" class="m-0">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="password" name="password" class="ff-input mb-2" placeholder="Your password" autocomplete="current-password" required>
+          <input type="text" name="confirm_text" class="ff-input mb-3" placeholder="Type DELETE to confirm" autocomplete="off" autocapitalize="characters" required pattern="DELETE">
+          <button type="submit" style="width:100%;border:none;background:var(--red);color:#fff;font-weight:700;border-radius:var(--ri);padding:14px;font-family:var(--font);font-size:15px;min-height:50px">Delete My Account</button>
+          <button type="button" onclick="document.getElementById('delAccountModal').style.display='none'" style="width:100%;border:none;background:none;color:var(--muted);font-weight:700;padding:12px;font-family:var(--font);font-size:14px">Cancel</button>
+        </form>
+      </div>
+    </div>
+    <a href="{{ url_for('logout') }}" style="display:block;text-align:center;text-decoration:none;background:rgba(220,38,38,.08);color:var(--red);font-weight:700;border-radius:var(--ri);padding:15px;font-family:var(--font);font-size:15px;min-height:52px;line-height:1.4">Log Out</a>
+    <button type="button" onclick="document.getElementById('delAccountModal').style.display='flex'" style="display:block;width:100%;margin-top:14px;border:none;background:none;color:var(--muted);font-weight:700;font-family:var(--font);font-size:13px;padding:8px">Delete Account</button>
+  </div>
+
+  {% elif section == 'profile' %}
+  {# ── PROFILE ── #}
+  <div class="settings-page-header" onclick="location.href='{{ url_for('settings') }}'" style="cursor:pointer; display: flex; align-items: center; gap: 8px;">
+    <span class="back-btn" style="font-size: 28px; line-height: 1; padding: 0; margin-top: -4px;">‹</span>
+    <h5 class="sec-title mb-0" style="margin:0; font-size:18px; font-weight:700;">Profile & Preferences</h5>
+  </div>
+  <div class="ff-card">
+    <div class="ff-card-body">
+      <form method="POST" action="{{ url_for('settings_save') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="update_profile">
+        <label class="ff-label">Display Name</label>
+        <input type="text" name="display_name" class="ff-input" value="{{ current_user.display_name }}" placeholder="Your name">
+        <label class="ff-label">Currency Symbol</label>
+
+        <div style="position:relative; margin-bottom:8px;">
+            <input type="text" id="currSearch" class="ff-input mb-0" placeholder="Search Country or Currency" onkeyup="filterCurrencies()" style="padding-left:36px;">
+            <svg style="position:absolute; left:12px; top:14px; color:var(--muted);" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+        </div>
+
+        <div style="max-height: 220px; overflow-y: auto; border: 1.5px solid var(--border); border-radius: 12px; padding: 6px; margin-bottom: 14px; background: var(--surface2);" id="currencyPicker">
+          {% for sym, flag, country, lbl in [
+            ('₱','🇵🇭','Philippines','₱ PHP'),
+            ('$','🇺🇸','United States','$ USD'),
+            ('€','🇪🇺','Eurozone','€ EUR'),
+            ('£','🇬🇧','United Kingdom','£ GBP'),
+            ('¥','🇯🇵','Japan','¥ JPY'),
+            ('A$','🇦🇺','Australia','A$ AUD'),
+            ('C$','🇨🇦','Canada','C$ CAD'),
+            ('S$','🇸🇬','Singapore','S$ SGD'),
+            ('NZ$','🇳🇿','New Zealand','NZ$ NZD'),
+            ('Fr','🇨🇭','Switzerland','CHF Franc'),
+            ('د.إ','🇦🇪','United Arab Emirates','AED Dirham'),
+            ('﷼','🇸🇦','Saudi Arabia','SAR Riyal'),
+            ('KWD','🇰🇼','Kuwait','KWD Dinar'),
+            ('QAR','🇶🇦','Qatar','QAR Riyal'),
+            ('BHD','🇧🇭','Bahrain','BHD Dinar'),
+            ('OMR','🇴🇲','Oman','OMR Rial'),
+            ('₩','🇰🇷','South Korea','₩ KRW'),
+            ('RM','🇲🇾','Malaysia','RM MYR'),
+            ('฿','🇹🇭','Thailand','฿ THB'),
+            ('Rp','🇮🇩','Indonesia','Rp IDR'),
+            ('₹','🇮🇳','India','₹ INR'),
+            ('₫','🇻🇳','Vietnam','₫ VND'),
+            ('NT$','🇹🇼','Taiwan','NT$ TWD'),
+            ('R','🇿🇦','South Africa','ZAR Rand'),
+            ('₺','🇹🇷','Turkey','₺ TRY'),
+            ('Mex$','🇲🇽','Mexico','Mex$ MXN'),
+            ('R$','🇧🇷','Brazil','R$ BRL')
+          ] %}
+          <div class="curr-row {{ 'active' if current_user.currency==sym }}" onclick="pickCurr('{{ sym }}', this)">
+            <span style="font-size:22px; margin-right:12px; font-family: 'Twemoji Country Flags', 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;">{{ flag }}</span>
+            <div style="flex:1;">
+                <div class="c-country" style="font-weight:700; font-size:13px; color:var(--text);">{{ country }}</div>
+                <div class="c-lbl" style="font-size:12px; color:var(--muted);">{{ lbl }}</div>
+            </div>
+            <div class="check-icon" style="font-size:14px; color:#fff;">{% if current_user.currency==sym %}✔{% endif %}</div>
+          </div>
+          {% endfor %}
+        </div>
+        <input type="hidden" name="currency" id="currVal" value="{{ current_user.currency }}">
+
+        <style>
+        .curr-row{display:flex; align-items:center; padding:10px 14px; border-radius:8px; cursor:pointer; transition:background .15s; margin-bottom:4px;}
+        .curr-row:last-child{margin-bottom:0;}
+        .curr-row:hover{background:var(--surface);}
+        .curr-row.active{background:var(--blue-solid) !important;}
+        .curr-row.active .c-country, .curr-row.active .c-lbl{color:#fff !important;}
+        .check-icon{display:none; font-weight:700;}
+        .curr-row.active .check-icon{display:block;}
+        </style>
+        <script>
+        function filterCurrencies() {
+            let input = document.getElementById("currSearch").value.toLowerCase();
+            let rows = document.querySelectorAll(".curr-row");
+            rows.forEach(row => {
+                let text = row.innerText.toLowerCase();
+                if (text.includes(input)) {
+                    row.style.display = "flex";
+                } else {
+                    row.style.display = "none";
+                }
+            });
+        }
+
+        function pickCurr(val, el){
+          document.querySelectorAll('.curr-row').forEach(c => {
+              c.classList.remove('active');
+              c.querySelector('.check-icon').innerHTML = '';
+          });
+          el.classList.add('active');
+          el.querySelector('.check-icon').innerHTML = '✔';
+          document.getElementById('currVal').value = val;
+        }
+        </script>
+        <button type="submit" class="btn-primary">Save Profile</button>
+      </form>
+    </div>
+  </div>
+
+  {% elif section == 'security' %}
+  {# ── SECURITY (PIN & CLOUD BACKUP) ── #}
+  <div class="settings-page-header" onclick="location.href='{{ url_for('settings') }}'" style="cursor:pointer; display: flex; align-items: center; gap: 8px;">
+    <span class="back-btn" style="font-size: 28px; line-height: 1; padding: 0; margin-top: -4px;">‹</span>
+    <h5 class="sec-title mb-0" style="margin:0; font-size:18px; font-weight:700;">Security</h5>
+  </div>
+
+  <div class="ff-card mb-3">
+    <div class="ff-card-body">
+      <div class="form-sec-title">Change Password</div>
+      <form method="POST" action="{{ url_for('settings_save') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="change_password">
+        <input type="password" name="current_password" class="ff-input" placeholder="Current Password" required>
+        <input type="password" name="new_password" class="ff-input" placeholder="New Password (min. 6)" required>
+        <input type="password" name="confirm_password" class="ff-input" placeholder="Confirm New Password" required>
+        <button type="submit" class="btn-primary" style="background:linear-gradient(135deg,#7c3aed,#9333ea)">Update Password</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="ff-card mb-3">
+    <div class="ff-card-body">
+      <div class="form-sec-title" id="settingsPinTitle">Current PIN <span style="color:var(--muted);font-weight:500">(If any)</span></div>
+      <p id="settingsPinSub" style="font-size:12px;color:var(--muted);margin-bottom:14px">Enter your current PIN to continue. Skip if you don't have one.</p>
+      <form method="POST" action="{{ url_for('settings_save') }}" id="settingsPinForm">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="set_pin">
+        <input type="hidden" name="current_pin" id="currentPinVal">
+        <input type="hidden" name="pin" id="newPinVal">
+
+        <div class="pin-display-row" id="setPinDots">
+          <div class="pin-dot-sm" id="sd0"></div><div class="pin-dot-sm" id="sd1"></div>
+          <div class="pin-dot-sm" id="sd2"></div><div class="pin-dot-sm" id="sd3"></div>
+          <div class="pin-dot-sm" id="sd4"></div><div class="pin-dot-sm" id="sd5"></div>
+        </div>
+        <div class="pin-keypad-sm">
+          {% for d in ['1','2','3','4','5','6','7','8','9','','0','⌫'] %}
+          <button type="button" class="pin-key-sm {% if d=='' %}empty{% endif %}" onclick="settingsPinKey('{{ d }}')" {{ 'disabled' if d=='' }}>{{ d }}</button>
+          {% endfor %}
+        </div>
+        <div id="settingsPinErr" style="color:var(--red); font-size:12px; margin-top:10px; display:none; text-align:center;">PINs do not match!</div>
+        <button type="button" class="btn-primary" style="margin-top:14px" id="setPinBtn" onclick="handleSettingsPinNext()">Skip / Next</button>
+      </form>
+    </div>
+  </div>
+
+  {% elif section == 'notifications' %}
+  {# ── NOTIFICATION SETTINGS ── #}
+  <div class="settings-page-header" onclick="location.href='{{ url_for('settings') }}'" style="cursor:pointer; display: flex; align-items: center; gap: 8px;">
+    <span class="back-btn" style="font-size: 28px; line-height: 1; padding: 0; margin-top: -4px;">‹</span>
+    <h5 class="sec-title mb-0" style="margin:0; font-size:18px; font-weight:700;">Notification Settings</h5>
+  </div>
+  <p style="font-size:12px;color:var(--muted);margin-bottom:14px">Control which in-app alerts LedgrFlow generates.</p>
+  <form method="POST" action="{{ url_for('settings_save') }}" class="ff-card">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="save_notifications">
+    <div class="ff-card-body" style="padding:4px 16px">
+      {% set notif_prefs = [
+        ('notif_overdue',    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--red)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>','Overdue Bills & Debts', 'Alert when a payment is past due'),
+        ('notif_duesoon',    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--amber)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>','Due Soon (3 days warning)', 'Remind 3 days before due date'),
+        ('notif_duetoday',   '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--blue)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>','Due Today', 'Alert on the exact due date'),
+        ('notif_overbudget', '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>','Over Budget Warning', 'Alert when a category exceeds its budget'),
+        ('notif_goalmet',    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--green)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="7"></circle><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"></polyline></svg>','Goal Achieved', 'Celebrate when you hit a savings goal'),
+        ('notif_largetx',    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"></line><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>','Large Transaction','When an expense is 3x your usual spending (min ₱1,000)'),
+        ('notif_lowbal',     '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--amber)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>','Low Balance Alert', 'Alert when any account drops below limit'),
+      ] %}
+      {% for key, icon, label, sub in notif_prefs %}
+      <div style="display:flex;align-items:center;gap:14px;padding:12px 0;border-bottom:1px solid var(--border)">
+        <div style="display:flex;align-items:center;justify-content:center;flex-shrink:0;color:var(--text);">{{ icon | safe }}</div>
+        <div style="flex:1;min-width:0;">
+          <div style="font-weight:700;font-size:14px">{{ label }}</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:1px">{{ sub }}</div>
+        </div>
+        {% set is_on = current_user.preferences.get(key, True) %}
+        <label style="position:relative;display:inline-block;width:46px;height:26px;cursor:pointer;flex-shrink:0">
+          <input type="checkbox" name="{{ key }}" id="{{ key }}" style="display:none" {% if is_on %}checked{% endif %} onchange="this.nextElementSibling.style.background = this.checked ? 'var(--blue)' : 'var(--border)'; this.nextElementSibling.firstElementChild.style.right = this.checked ? '3px' : ''; this.nextElementSibling.firstElementChild.style.left = this.checked ? '' : '3px';">
+          <span id="{{ key }}_track" style="position:absolute;inset:0;border-radius:26px;background:{{ 'var(--blue)' if is_on else 'var(--border)' }};cursor:pointer;transition:.25s">
+            <span id="{{ key }}_thumb" style="position:absolute;top:3px;{{ 'right:3px;' if is_on else 'left:3px;' }}width:20px;height:20px;background:#fff;border-radius:50%;transition:.25s;box-shadow:0 1px 3px rgba(0,0,0,.2)"></span>
+          </span>
+        </label>
+      </div>
+      {% endfor %}
+      {% set low_limit = current_user.preferences.get('low_balance_limit', 500) %}
+      <div style="display:flex;align-items:center;gap:14px;padding:12px 0;border-bottom:1px solid var(--border)">
+        <div style="flex:1;min-width:0;">
+          <div style="font-weight:700;font-size:14px">Low balance limit</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:1px">Get alerted when an account drops below this amount</div>
+        </div>
+        <input type="text" inputmode="decimal" name="low_balance_limit" value="{{ '%.2f' | format(low_limit) }}" class="ff-input" style="width:110px;margin:0;padding:8px 10px;font-size:13px;text-align:right">
+      </div>
+      {% set lead = current_user.preferences.get('reactivate_days', 3) %}
+      <div style="display:flex;align-items:center;gap:14px;padding:12px 0;border-bottom:1px solid var(--border)">
+        <div style="flex:1;min-width:0;">
+          <div style="font-weight:700;font-size:14px">Return paid bills to Active</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:1px">Days before the next due date that a paid recurring bill, debt or receivable moves back from Completed</div>
+        </div>
+        <select name="reactivate_days" class="ff-input" style="width:auto;margin:0;padding:8px 10px;font-size:13px">
+          {% for n in [1, 3, 5, 7] %}
+          <option value="{{ n }}" {% if lead == n %}selected{% endif %}>{{ n }} day{{ 's' if n > 1 }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div style="display:flex;align-items:center;gap:14px;padding:12px 0;border-bottom:1px solid var(--border)">
+        <div style="flex:1;min-width:0;">
+          <div style="font-weight:700;font-size:14px">Notifications per page</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:1px">How many notifications the list shows before you go to the next page</div>
+        </div>
+        <select name="notif_page_size" class="ff-input" style="width:auto;margin:0;padding:8px 10px;font-size:13px">
+          {% for n in notif_page_sizes %}
+          <option value="{{ n }}"{% if notif_page_size == n %} selected{% endif %}>{{ n }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button type="submit" class="btn-primary mt-3 mb-2">Save Preferences</button>
+    </div>
+  </form>
+
+  {% elif section == 'categories' %}
+  <div class="settings-page-header" onclick="location.href='{{ url_for('settings') }}'" style="cursor:pointer; display: flex; align-items: center; gap: 8px;">
+    <span class="back-btn" style="font-size: 28px; line-height: 1; padding: 0; margin-top: -4px;">‹</span>
+    <h5 class="sec-title mb-0" style="margin:0; font-size:18px; font-weight:700;">Custom Categories</h5>
+  </div>
+  <div class="swipe-tabs mb-3">
+    <div class="swipe-tab active" id="ctab-exp" onclick="switchCatTab('EXPENSE')">Expenses</div>
+    <div class="swipe-tab" id="ctab-inc" onclick="switchCatTab('INCOME')">Income</div>
+  </div>
+  <div class="ff-card">
+    <div class="ff-card-body">
+      <form method="POST" action="{{ url_for('settings_save') }}" id="catFormExp">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="save_categories">
+        <input type="hidden" name="cat_type" value="EXPENSE">
+        <div id="catListExp">
+          {% for c in expense_cats %}
+          <div class="d-flex gap-2 mb-2 align-items-center">
+            <input type="hidden" value="{{ c.icon }}" name="cat_icon[]">
+            <input type="text" value="{{ c.name }}" name="cat_name[]" class="ff-input m-0" style="flex:1" placeholder="Category name">
+            <button type="button" onclick="this.parentElement.remove()" style="background:none;border:none;color:var(--red);font-size:20px;cursor:pointer;flex-shrink:0;padding:4px">✕</button>
+          </div>
+          {% endfor %}
+          <button type="button" onclick="addCatRow(this)" class="btn-outline btn-sm" style="width:100%;margin-top:16px;min-height:44px">+ Add Expense Category</button>
+          <button type="submit" class="btn-primary mt-3">Save Expenses</button>
+        </div>
+      </form>
+
+      <form method="POST" action="{{ url_for('settings_save') }}" id="catFormInc" style="display:none;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="save_categories">
+        <input type="hidden" name="cat_type" value="INCOME">
+        <div id="catListInc">
+          {% for c in income_cats %}
+          <div class="d-flex gap-2 mb-2 align-items-center">
+            <input type="hidden" value="{{ c.icon }}" name="cat_icon[]">
+            <input type="text" value="{{ c.name }}" name="cat_name[]" class="ff-input m-0" style="flex:1" placeholder="Category name">
+            <button type="button" onclick="this.parentElement.remove()" style="background:none;border:none;color:var(--red);font-size:20px;cursor:pointer;flex-shrink:0;padding:4px">✕</button>
+          </div>
+          {% endfor %}
+          <button type="button" onclick="addCatRow(this)" class="btn-outline btn-sm" style="width:100%;margin-top:16px;min-height:44px">+ Add Income Category</button>
+          <button type="submit" class="btn-primary mt-3">Save Income</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  {% elif section == 'accounts' %}
+  {# ── ACCOUNTS ── #}
+  <div class="settings-page-header" onclick="location.href='{{ url_for('settings') }}'" style="cursor:pointer; display: flex; align-items: center; gap: 8px;">
+    <span class="back-btn" style="font-size: 28px; line-height: 1; padding: 0; margin-top: -4px;">‹</span>
+    <h5 class="sec-title mb-0" style="margin:0; font-size:18px; font-weight:700;">Manage Accounts</h5>
+  </div>
+  <div class="ff-card">
+    <div class="ff-card-body" style="padding:4px 16px">
+      {% for a in accounts %}
+      <div style="display:flex;align-items:center;gap:12px;padding:13px 0;border-bottom:1px solid var(--border)">
+        <div style="width:38px;height:38px;border-radius:10px;background:{{ a.color or '#0284c7' }};display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:15px;flex-shrink:0">{{ a.name[0].upper() }}</div>
+        <div style="flex:1;min-width:0">
+          <div style="font-weight:700;font-size:14px">{{ a.name }}</div>
+          {% set card = cards.get(a.id) %}
+          {% if card %}
+          <div style="font-size:12px;color:var(--muted)">Credit card · {% if card.overpaid %}Overpaid by {{ current_user.currency }}{{ "{:,.2f}".format(card.overpaid) }}{% else %}Owes {{ current_user.currency }}{{ "{:,.2f}".format(card.owed) }}{% endif %} · {{ current_user.currency }}{{ "{:,.2f}".format(card.available) }} available</div>
+          {% else %}
+          <div style="font-size:12px;color:var(--muted)">{{ current_user.currency }}{{ "{:,.2f}".format(a.balance) }}</div>
+          {% endif %}
+        </div>
+        <a href="{{ url_for('dashboard', fix=a.id) }}" class="ob-edit-btn" style="text-decoration:none;flex-shrink:0">Fix balance</a>
+        <button type="button" onclick="toggleAcctVis({{ a.id }}, this)" style="background:none;border:none;color:var(--muted);cursor:pointer;touch-action:manipulation;padding:4px;display:flex;align-items:center;justify-content:center;">
+          {% if a.is_visible %}
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+          {% else %}
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"></path><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 11 7 11 7a18.16 18.16 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24m-2.58-1.57A18.16 18.16 0 0 1 1 12s4-7 8.7-8.1"></path><line x1="2" y1="2" x2="22" y2="22"></line></svg>
+          {% endif %}
+        </button>
+      </div>
+      {% endfor %}
+      <div style="font-size:12px;color:var(--muted);margin-top:10px;margin-bottom:4px;display:flex;align-items:center;gap:8px;">
+        <span style="display:flex;align-items:center;gap:4px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg> Included in Total Balance</span>
+        <span>&nbsp;·&nbsp;</span>
+        <span style="display:flex;align-items:center;gap:4px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"></path><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 11 7 11 7a18.16 18.16 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24m-2.58-1.57A18.16 18.16 0 0 1 1 12s4-7 8.7-8.1"></path><line x1="2" y1="2" x2="22" y2="22"></line></svg> Hidden</span>
+      </div>
+    </div>
+  </div>
+
+  {% elif section == 'about' %}
+  {# ── ABOUT ── #}
+  <div class="settings-page-header" onclick="location.href='{{ url_for('settings') }}'" style="cursor:pointer; display: flex; align-items: center; gap: 8px;">
+    <span class="back-btn" style="font-size: 28px; line-height: 1; padding: 0; margin-top: -4px;">‹</span>
+    <h5 class="sec-title mb-0" style="margin:0;font-size:18px;font-weight:700;">About LedgrFlow</h5>
+  </div>
+  <div class="ff-card mb-3">
+    <div class="ff-card-body">
+      <div style="background:linear-gradient(135deg,#0369a1,#0284c7,#38bdf8);border-radius:16px;padding:20px;color:#fff;text-align:center;margin-bottom:16px">
+        <div style="width:52px;height:52px;border-radius:14px;background:rgba(255,255,255,.2);margin:0 auto 10px;display:flex;align-items:center;justify-content:center">
+          <svg width="26" height="26" viewBox="0 0 22 22" fill="none"><path d="M11 2C9 3.5 7 5.5 7 8c0 2.5 2 4 4 4s4 1.5 4 4c0 3-4 4-4 4" stroke="white" stroke-width="2.2" stroke-linecap="round"/><path d="M11 0v2M11 20v2" stroke="white" stroke-width="2.2" stroke-linecap="round"/><path d="M8 6h6M8 16h6" stroke="white" stroke-width="1.6" stroke-linecap="round" opacity=".75"/></svg>
+        </div>
+        <div style="font-weight:700;font-size:18px;margin-bottom:4px">LedgrFlow</div>
+        <div style="font-size:12px;opacity:.85">Your Money, Simplified. • v1.0.0</div>
+      </div>
+
+      <div style="font-size:13px;line-height:1.7;color:var(--text);margin-bottom:20px;">
+        <div style="font-weight:700;font-size:15px;margin-bottom:6px;color:var(--blue);">Our Purpose</div>
+        <p style="color:var(--muted); margin-bottom:16px;">Managing personal finances shouldn't be a headache. Relying on complicated spreadsheets and trying to keep track of scattered debts, bills, and daily expenses can easily become overwhelming. LedgrFlow was built to solve this universal problem. Our goal is to provide everyone with a simple, all-in-one tool to easily handle, track, and monitor their money without the usual stress and clutter.</p>
+
+        <div style="font-weight:700;font-size:14px;margin-bottom:10px;">What It Does</div>
+        <div style="display:flex;flex-direction:column;gap:16px">
+          {% set about_features = [
+            ('<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--blue)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>', 'Quick Recording', 'Log your income and expenses in just a few taps. No more waiting to open a spreadsheet.'),
+            ('<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--blue)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"></rect><line x1="1" y1="10" x2="23" y2="10"></line></svg>', 'All-in-One Place', 'See your banks, and cash balances combined. No more scattered funds.'),
+            ('<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--blue)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><line x1="10" y1="13" x2="10" y2="13"></line><line x1="10" y1="17" x2="10" y2="17"></line></svg>', 'Track Bills & Debts', 'Keep a clear list of what you owe, what others owe you, and your upcoming bills.'),
+            ('<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--blue)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>', 'Private & Secure', 'Your data is strictly yours. No tracking, and absolutely no annoying ads.')
+          ] %}
+          {% for icon,title,desc in about_features %}
+          <div style="display:flex;gap:14px;align-items:flex-start">
+            <span style="flex-shrink:0; display:flex; margin-top:2px;">{{ icon | safe }}</span>
+            <div><div style="font-weight:700;font-size:13px">{{ title }}</div><div style="font-size:12px;color:var(--muted);margin-top:2px;line-height:1.5;">{{ desc }}</div></div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <form method="POST" action="{{ url_for('reset_onboarding') }}" style="text-align:center; margin-bottom: 16px;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn-primary w-100" style="display:flex; align-items:center; justify-content:center; gap:8px; font-size:14px;">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M12 16v-4"></path><path d="M12 8h.01"></path></svg>
+              Walk Me Through Again
+          </button>
+      </form>
+
+      <div style="display:flex; gap:10px;">
+          <button onclick="document.getElementById('tosModal').style.display='flex'" class="btn-outline" style="flex:1; font-size:12px; padding:10px; font-weight:700;">Terms of Service</button>
+          <button onclick="document.getElementById('privacyModal').style.display='flex'" class="btn-outline" style="flex:1; font-size:12px; padding:10px; font-weight:700;">Privacy Policy</button>
+      </div>
+
+      <div style="text-align:center; font-size:12px; color:var(--muted); margin-top:24px; font-weight:600; letter-spacing:0.5px;">
+        &copy; 2026 LedgrFlow &nbsp;|&nbsp; All Rights Reserved
+      </div>
+
+    </div>
+  </div>
+
+  <div id="tosModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,.85); z-index:9000; align-items:center; justify-content:center; backdrop-filter:blur(4px); padding:20px;">
+      <div class="ff-card" style="width:100%; max-width:400px; max-height:80vh; display:flex; flex-direction:column; border-radius:24px; box-shadow:var(--sh3); position:relative; overflow:hidden;">
+          <div style="padding:20px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
+              <h6 style="margin:0; font-weight:700; font-size:16px;">Terms of Service</h6>
+              <button onclick="document.getElementById('tosModal').style.display='none'" style="background:none; border:none; font-size:22px; color:var(--muted); padding:0; cursor:pointer; line-height:1;">✕</button>
+          </div>
+          <div style="padding:20px; overflow-y:auto; font-size:13px; color:var(--text); line-height:1.6;">
+              <p><strong>1. Acceptance of Terms</strong><br>By creating an account and using LedgrFlow, you agree to abide by these terms.</p>
+              <p><strong>2. Use of Service</strong><br>LedgrFlow is a personal finance tracking tool. It is provided "as-is" without warranties. We do not provide financial, legal, or tax advice.</p>
+              <p><strong>3. User Data & Responsibility</strong><br>You are solely responsible for the accuracy of the data you input. Because data is primarily stored on your private database, we are not responsible for data loss due to device formatting or loss.</p>
+              <p><strong>4. Account Security</strong><br>You are responsible for safeguarding your password and PIN.</p>
+              <p><strong>5. Modifications</strong><br>We reserve the right to modify or discontinue the service at any time.</p>
+          </div>
+      </div>
+  </div>
+
+  <div id="privacyModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,.85); z-index:9000; align-items:center; justify-content:center; backdrop-filter:blur(4px); padding:20px;">
+      <div class="ff-card" style="width:100%; max-width:400px; max-height:80vh; display:flex; flex-direction:column; border-radius:24px; box-shadow:var(--sh3); position:relative; overflow:hidden;">
+          <div style="padding:20px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
+              <h6 style="margin:0; font-weight:700; font-size:16px;">Privacy Policy</h6>
+              <button onclick="document.getElementById('privacyModal').style.display='none'" style="background:none; border:none; font-size:22px; color:var(--muted); padding:0; cursor:pointer; line-height:1;">✕</button>
+          </div>
+          <div style="padding:20px; overflow-y:auto; font-size:13px; color:var(--text); line-height:1.6;">
+              <p><strong>1. Data We Collect</strong><br>We collect your email address solely for account identification and password recovery (OTP).</p>
+              <p><strong>2. Where Your Data Lives</strong><br>LedgrFlow is designed for maximum privacy. Your financial data (transactions, accounts, budgets, etc.) is not aggregated, analyzed, or sold to any third party. It belongs entirely to you.</p>
+              <p><strong>3. Third-Party Services</strong><br>We use secure email providers purely for delivering OTP recovery emails. Your email is strictly kept confidential and never shared for marketing purposes.</p>
+              <p><strong>4. Your Rights</strong><br>You have full control over your data. You may stop using the service at any time.</p>
+          </div>
+      </div>
+  </div>
+  {% endif %}
+
+  <style>
+  .settings-menu-row { display:flex; align-items:center; gap:12px; padding:15px 16px; border-bottom:1px solid var(--border); color:var(--text); transition:background .15s; touch-action:manipulation; }
+  .settings-menu-row:last-child { border-bottom:none; }
+  .settings-menu-row:active { background:var(--surface2); }
+  .settings-menu-icon { width:36px; height:36px; border-radius:10px; background:var(--surface2); border:1px solid var(--border); display:flex; align-items:center; justify-content:center; font-size:18px; flex-shrink:0; }
+  .settings-menu-label { font-weight:700; font-size:14px; }
+  .settings-menu-sub { font-size:12px; color:var(--muted); margin-top:1px; }
+  .settings-page-header { display:flex; align-items:center; gap:10px; margin-bottom:16px; }
+  .back-btn { font-size:26px; font-weight:700; color:var(--blue); text-decoration:none; line-height:1; touch-action:manipulation; padding:2px 8px 2px 0; }
+  .ff-label { font-size:12px; font-weight:700; color:var(--muted); display:block; margin-bottom:4px; }
+  /* PIN keypad for settings */
+  .pin-display-row { display:flex; gap:10px; justify-content:center; margin-bottom:16px; }
+  .pin-dot-sm { width:12px; height:12px; border-radius:50%; border:2px solid var(--border); transition:all .15s; }
+  .pin-dot-sm.filled { background:var(--blue-solid); border-color:var(--blue); }
+  .pin-keypad-sm { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; max-width:260px; margin:0 auto; }
+  .pin-key-sm { height:54px; border-radius:12px; border:1.5px solid var(--border); background:var(--surface2); font-size:18px; font-weight:700; cursor:pointer; color:var(--text); font-family:var(--font); transition:all .1s; touch-action:manipulation; }
+  .pin-key-sm:active { background:var(--blue-solid); color:#fff; border-color:var(--blue); transform:scale(.93); }
+  .pin-key-sm.empty { background:transparent; border:none; cursor:default; }
+  /* Slide-in animation for section pages */
+  @keyframes slideInRight { from { opacity:0; transform:translateX(20px); } to { opacity:1; transform:translateX(0); } }
+  </style>
+
+  <script>
+  function initSettings() {
+    {% if section %}
+    document.querySelectorAll('.settings-sub-item').forEach(function(el) {
+      el.style.transition = 'none';
+      el.style.opacity = '1';
+      el.style.transform = 'translateX(0)';
+    });
+    {% endif %}
+  }
+  initSettings();
+
+  {% if section == 'security' %}
+  var settingsPinState = 'current'; // current -> new -> confirm
+  var tempCurrentPin = '';
+  var tempNewPin = '';
+  var tempConfirmPin = '';
+
+  function settingsPinKey(k){
+    document.getElementById('settingsPinErr').style.display = 'none';
+    var targetStr = '';
+    if(settingsPinState === 'current') targetStr = tempCurrentPin;
+    else if(settingsPinState === 'new') targetStr = tempNewPin;
+    else if(settingsPinState === 'confirm') targetStr = tempConfirmPin;
+
+    if(k==='⌫') targetStr = targetStr.slice(0,-1);
+    else if(targetStr.length < 6 && /\d/.test(k)) targetStr += k;
+
+    if(settingsPinState === 'current') tempCurrentPin = targetStr;
+    else if(settingsPinState === 'new') tempNewPin = targetStr;
+    else if(settingsPinState === 'confirm') tempConfirmPin = targetStr;
+
+    for(var i=0;i<6;i++) {
+        document.getElementById('sd'+i).classList.toggle('filled', i < targetStr.length);
+    }
+
+    var btn = document.getElementById('setPinBtn');
+    if(settingsPinState === 'current') {
+       btn.disabled = false;
+       btn.textContent = targetStr.length === 6 ? 'Next' : 'Skip / Next';
+    } else {
+       btn.disabled = targetStr.length < 6;
+       btn.textContent = settingsPinState === 'new' ? 'Next' : 'Save PIN';
+    }
+  }
+
+  function handleSettingsPinNext() {
+     if(settingsPinState === 'current') {
+        document.getElementById('currentPinVal').value = tempCurrentPin;
+        settingsPinState = 'new';
+        document.getElementById('settingsPinTitle').innerHTML = 'Desired New PIN <span style="color:var(--muted);font-weight:500">(min. 6 digits)</span>';
+        document.getElementById('settingsPinSub').textContent = 'Enter your new PIN.';
+        resetSettingsDots();
+     } else if(settingsPinState === 'new') {
+        settingsPinState = 'confirm';
+        document.getElementById('settingsPinTitle').innerHTML = 'Confirm New PIN';
+        document.getElementById('settingsPinSub').textContent = 'Re-enter your new PIN.';
+        resetSettingsDots();
+     } else if(settingsPinState === 'confirm') {
+        if(tempNewPin === tempConfirmPin) {
+           document.getElementById('newPinVal').value = tempNewPin;
+           document.getElementById('settingsPinForm').submit();
+        } else {
+           document.getElementById('settingsPinErr').style.display = 'block';
+           tempConfirmPin = '';
+           resetSettingsDots();
+        }
+     }
+  }
+
+  function resetSettingsDots() {
+    for(var i=0;i<6;i++) {
+        document.getElementById('sd'+i).classList.remove('filled');
+    }
+    document.getElementById('setPinBtn').disabled = true;
+  }
+  {% endif %}
+
+  {% if section == 'categories' %}
+  function switchCatTab(type){
+    ['EXPENSE','INCOME'].forEach(function(t){
+      document.getElementById('ctab-'+(t==='EXPENSE'?'exp':'inc')).classList.toggle('active',t===type);
+      document.getElementById('catForm'+(t==='EXPENSE'?'Exp':'Inc')).style.display=t===type?'block':'none';
+    });
+  }
+  function addCatRow(btnEl){
+    var div=document.createElement('div');
+    div.className='d-flex gap-2 mb-2 align-items-center';
+    div.innerHTML='<input type="hidden" name="cat_icon[]" value=""><input type="text" name="cat_name[]" class="ff-input m-0" style="flex:1" placeholder="Category name"><button type="button" onclick="this.parentElement.remove()" style="background:none;border:none;color:var(--red);font-size:20px;cursor:pointer;flex-shrink:0;padding:4px">✕</button>';
+    btnEl.parentElement.insertBefore(div, btnEl);
+  }
+  {% endif %}
+
+  {% if section == 'accounts' %}
+  function toggleAcctVis(aid, btn) {
+    fetch('/toggle_account/' + aid, { method: 'POST' })
+      .then(function(){
+        var isHidden = btn.innerHTML.includes('9.88');
+        if (isHidden) {
+          btn.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
+        } else {
+          btn.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"></path><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 11 7 11 7a18.16 18.16 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24m-2.58-1.57A18.16 18.16 0 0 1 1 12s4-7 8.7-8.1"></path><line x1="2" y1="2" x2="22" y2="22"></line></svg>';
+        }
+      });
+  }
+  {% endif %}
+  </script>
+  {% endblock %}

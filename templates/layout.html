@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no,viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#0284c7">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <meta name="turbo-cache-control" content="no-preview">
+  <title>LedgrFlow</title>
+  <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/bootstrap.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/custom.css') }}">
+  <script type="module" src="{{ url_for('static', filename='js/turbo.js') }}"></script>
+  <style>
+    /* GCash-style Bottom Nav Animation */
+    .bottom-nav {
+      transition: transform 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), background 0.25s !important;
+      will-change: transform;
+    }
+    /* Smooth Theme Transition Fix */
+    html.theme-switching * {
+      transition: background-color 0.3s ease, border-color 0.3s ease, color 0.3s ease !important;
+    }
+  </style>
+  <script>
+    // ANTI-FOUC (Tinatanggal ang white flash)
+    (function(){
+      const t = localStorage.getItem('ff-theme') || 'light';
+      document.documentElement.setAttribute('data-theme', t);
+    })();
+  </script>
+</head>
+<body class="page-{{ request.endpoint or 'none' }}"{% if current_user.is_authenticated %} data-username="{{ current_user.username }}" data-displayname="{{ current_user.display_name }}"{% if current_user.pin_hash %} data-has-pin="1"{% endif %}{% endif %}>
+{% if current_user.is_authenticated %}
+<script>
+// ── APP LOCK (home-screen app, and only when the user has a PIN) ──
+// The session lasts 15 minutes, so closing the installed app and opening it
+// again inside that time went straight in. It now asks for the PIN on a fresh
+// launch and after a minute in the background. It runs first thing in the
+// body so the page is not shown before the jump. sessionStorage is emptied
+// when the app is closed, and the login page sets the flag again.
+(function () {
+  try {
+    var standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+                     window.navigator.standalone === true;
+    if (!standalone || !document.body.dataset.hasPin) return;
+    var lock = function () {
+      document.documentElement.style.visibility = 'hidden';
+      window.location.replace('/logout');
+    };
+    if (sessionStorage.getItem('ff_unlocked') !== '1') { lock(); return; }
+    if (window.__ffLockBound) return;
+    window.__ffLockBound = true;
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) { sessionStorage.setItem('ff_hidden_at', String(Date.now())); return; }
+      var at = Number(sessionStorage.getItem('ff_hidden_at') || 0);
+      sessionStorage.removeItem('ff_hidden_at');
+      if (at && Date.now() - at > 60000 && document.body.dataset.hasPin) lock();
+    });
+  } catch (e) { /* storage unavailable: leave the app usable */ }
+})();
+</script>
+{% endif %}
+
+<div id="offlineBanner" style="display:none; background:var(--red); color:#fff; text-align:center; padding:8px; font-size:12px; font-weight:700; position:fixed; top:0; left:0; right:0; z-index:99999; box-shadow: 0 2px 10px rgba(239, 68, 68, 0.4);">
+  ⚠️ You are offline. Showing cached data. Records will auto-sync when online.
+</div>
+
+<script>
+// Attach the CSRF token to every same-origin POST. Wrapping fetch once is
+// less error-prone than editing each of the 16 call sites, and it covers
+// calls added later.
+(function () {
+  if (window.__csrfPatched) return;
+  window.__csrfPatched = true;
+  var meta = document.querySelector('meta[name="csrf-token"]');
+  var token = meta ? meta.getAttribute('content') : '';
+  var nativeFetch = window.fetch.bind(window);
+  window.fetch = function (input, init) {
+    init = init || {};
+    var method = (init.method || (typeof input === 'object' && input.method) || 'GET').toUpperCase();
+    var url = typeof input === 'string' ? input : (input && input.url) || '';
+    var sameOrigin = url.indexOf('http') !== 0 || url.indexOf(window.location.origin) === 0;
+    if (method !== 'GET' && method !== 'HEAD' && sameOrigin && token) {
+      init.headers = new Headers(init.headers || {});
+      if (!init.headers.has('X-CSRFToken')) init.headers.set('X-CSRFToken', token);
+    }
+    return nativeFetch(input, init);
+  };
+})();
+</script>
+
+<script>
+  if (!window.offlineScriptLoaded) {
+      window.offlineScriptLoaded = true;
+
+      // Dynamic na hahanapin ang banner para hindi malito ang Turbo.js
+      window.checkOfflineStatus = function() {
+          var banner = document.getElementById('offlineBanner');
+          if (banner) {
+              banner.style.display = navigator.onLine ? 'none' : 'block';
+          }
+      };
+
+      // I-trigger kapag nag-iba ang internet connection
+      window.addEventListener('offline', window.checkOfflineStatus);
+      window.addEventListener('online', window.checkOfflineStatus);
+
+      // I-trigger tuwing magpapalit ng page ang Turbo.js
+      document.addEventListener('turbo:load', window.checkOfflineStatus);
+
+      // I-force ang normal page load kapag nag-error ang Turbo dahil offline,
+      // para pumasok ang Service Worker fallback
+      document.addEventListener("turbo:fetch-request-error", function(event) {
+          event.preventDefault();
+          window.location.href = event.detail.url;
+      });
+  }
+
+  // Laging i-run pagka-load ng layout
+  if (window.checkOfflineStatus) window.checkOfflineStatus();
+</script>
+
+{% macro theme_icon() -%}
+<span class="theme-ico" aria-hidden="true"><svg class="sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg><svg class="moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></span>
+{%- endmacro %}
+{% macro nav_icon(name) -%}
+{%- if name == 'home' -%}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+{%- elif name == 'record' -%}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>
+{%- elif name == 'bills' -%}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h9l5 5v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z"/><path d="M14 2v6h6M9 13h6M9 17h6"/></svg>
+{%- elif name == 'history' -%}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+{%- elif name == 'budgets' -%}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9v9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/></svg>
+{%- elif name == 'analytics' -%}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20h16M7 16v-4M12 16V6M17 16v-7"/></svg>
+{%- elif name == 'bell' -%}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+{%- elif name == 'settings' -%}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+{%- elif name == 'admin' -%}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>
+{%- endif -%}
+{%- endmacro %}
+
+{% if current_user.is_authenticated %}
+<aside class="side-nav" aria-label="Main navigation">
+  <a href="{{ url_for('dashboard') }}" class="side-brand">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="38" height="38" aria-hidden="true"><defs><linearGradient id="sgrad" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#0369a1"/><stop offset="100%" stop-color="#0ea5e9"/></linearGradient></defs><rect width="32" height="32" rx="8" fill="url(#sgrad)"/><g transform="translate(5, 5)"><path d="M11 2C9 3.5 7 5.5 7 8c0 2.5 2 4 4 4s4 1.5 4 4c0 3-4 4-4 4" stroke="white" stroke-width="2.2" stroke-linecap="round" fill="none"/><path d="M11 0v2M11 20v2" stroke="white" stroke-width="2.2" stroke-linecap="round" fill="none"/><path d="M8 6h6M8 16h6" stroke="white" stroke-width="1.6" stroke-linecap="round" opacity=".75" fill="none"/></g></svg>
+    <span><b>LedgrFlow</b><small>Your Money, Simplified.</small></span>
+  </a>
+  <a href="{{ url_for('record') }}" class="side-cta">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    Record
+  </a>
+  <nav class="side-group">
+    {% for ep, label, ico in [('dashboard','Home','home'), ('obligations','Bills & Debts','bills'), ('history','History','history'), ('budgets','Budgets & Goals','budgets'), ('analytics','Analytics','analytics')] %}
+    <a href="{{ url_for(ep) }}" class="side-link{% if request.endpoint == ep %} active{% endif %}"{% if request.endpoint == ep %} aria-current="page"{% endif %}>{{ nav_icon(ico) }}{{ label }}</a>
+    {% endfor %}
+  </nav>
+  <div class="side-foot">
+    <a href="{{ url_for('notifications') }}" class="side-link{% if request.endpoint == 'notifications' %} active{% endif %}">{{ nav_icon('bell') }}Notifications{% if unread_count and unread_count > 0 %}<span class="count">{{ unread_count if unread_count < 100 else '99+' }}</span>{% endif %}</a>
+    <a href="{{ url_for('settings') }}" class="side-link{% if request.endpoint == 'settings' %} active{% endif %}">{{ nav_icon('settings') }}Settings</a>
+    {% if is_owner %}<a href="{{ url_for('admin') }}" class="side-link admin-link{% if request.endpoint == 'admin' %} active{% endif %}"{% if request.endpoint == 'admin' %} aria-current="page"{% endif %}>{{ nav_icon('admin') }}Admin</a>{% endif %}
+    <button type="button" class="side-link" onclick="toggleTheme()">{{ theme_icon() }}<span class="theme-label">Light / Dark</span></button>
+    <div class="side-user"><span class="avatar">{{ (current_user.display_name or current_user.username or '?')[:1] | upper }}</span><span>{{ current_user.display_name or current_user.username }}</span></div>
+  </div>
+</aside>
+{% endif %}
+
+<div class="app-header">
+  <div class="d-flex align-items-center">
+    <div class="app-logo" style="background:transparent; padding:0; border-radius:8px; overflow:hidden;">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="40" height="40">
+        <defs>
+          <linearGradient id="grad" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#0284c7" />
+            <stop offset="100%" stop-color="#0ea5e9" />
+          </linearGradient>
+        </defs>
+        <rect width="32" height="32" rx="8" fill="url(#grad)" />
+        <g transform="translate(5, 5)">
+          <path d="M11 2C9 3.5 7 5.5 7 8c0 2.5 2 4 4 4s4 1.5 4 4c0 3-4 4-4 4" stroke="white" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+          <path d="M11 0v2M11 20v2" stroke="white" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+          <path d="M8 6h6M8 16h6" stroke="white" stroke-width="1.6" stroke-linecap="round" opacity=".75" fill="none"/>
+        </g>
+      </svg>
+    </div>
+    <div class="hdr-title">
+      <h5>LedgrFlow</h5>
+      <small>Your Money, Simplified.</small>
+    </div>
+  </div>
+
+  <div class="hdr-actions">
+    <button type="button" onclick="toggleTheme()" class="hdr-btn" title="Switch light / dark" aria-label="Switch light or dark mode">
+      {{ theme_icon() }}
+    </button>
+
+    <a href="{{ url_for('notifications') }}" class="hdr-btn" title="Notifications">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+      </svg>
+      {% if unread_count and unread_count > 0 %}
+      <span class="badge-dot"></span>
+      {% endif %}
+    </a>
+
+    <a href="{{ url_for('analytics') }}" class="hdr-btn" title="Analytics">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+        <line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/>
+        <line x1="6" y1="20" x2="6" y2="14"/><line x1="2" y1="20" x2="22" y2="20"/>
+      </svg>
+    </a>
+
+    <a href="{{ url_for('settings') }}" class="hdr-btn" title="Settings">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+        <circle cx="12" cy="12" r="3"/>
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33A1.65 1.65 0 0 0 14 20.18V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+      </svg>
+    </a>
+  </div>
+</div>
+
+<div class="container">
+  <div id="offlineSuccessAlert" class="ff-alert info persistent" style="display:none; background:var(--surface2); border: 1.5px solid var(--blue); color:var(--blue);">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:8px; margin-bottom:2px;"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><polyline points="3 3 21 21"></polyline></svg>
+    You are offline. Transaction saved locally and will auto-sync when online.
+  </div>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}{% for cat,msg in messages %}
+      <div class="ff-alert {{ 'success' if cat=='success' else 'error' if cat=='error' else 'info' }}">{{ msg }}</div>
+    {% endfor %}{% endif %}
+  {% endwith %}
+  {% block content %}{% endblock %}
+</div>
+
+<script>
+  if (window.location.search.includes('offline_saved=1')) {
+      document.getElementById('offlineSuccessAlert').style.display = 'block';
+      window.history.replaceState({}, document.title, window.location.pathname);
+  }
+</script>
+
+<nav class="bottom-nav">
+  <a href="{{ url_for('dashboard') }}" class="nav-item {% if request.endpoint=='dashboard' %}active{% endif %}">
+    <span class="nav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg></span>Home
+  </a>
+  <a href="{{ url_for('record') }}" class="nav-item {% if request.endpoint=='record' %}active{% endif %}">
+    <span class="nav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg></span>Record
+  </a>
+  <a href="{{ url_for('obligations') }}" class="nav-item {% if request.endpoint=='obligations' %}active{% endif %}">
+    <span class="nav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></span>Bills
+  </a>
+  <a href="{{ url_for('history') }}" class="nav-item {% if request.endpoint=='history' %}active{% endif %}">
+    <span class="nav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>History
+  </a>
+  <a href="{{ url_for('budgets') }}" class="nav-item {% if request.endpoint=='budgets' %}active{% endif %}">
+    <span class="nav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg></span>Budgets
+  </a>
+</nav>
+
+<script>
+function toggleTheme() {
+      var html = document.documentElement;
+      var isDark = html.getAttribute('data-theme') === 'dark';
+      var newTheme = isDark ? 'light' : 'dark';
+
+      html.classList.add('theme-switching');
+      html.setAttribute('data-theme', newTheme);
+      localStorage.setItem('ff-theme', newTheme);
+
+
+      setTimeout(function() { html.classList.remove('theme-switching'); }, 300);
+
+      fetch('/set_theme', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({theme: newTheme})
+      }).catch(function(){});
+}
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js')
+      .then(registration => {
+        console.log('ServiceWorker registration successful with scope: ', registration.scope);
+      })
+      .catch(err => {
+        console.error('ServiceWorker registration failed: ', err);
+      });
+  });
+}
+
+{% if current_user.is_authenticated %}
+  // Read as data, never as JS source. Jinja escapes for HTML, not for JS
+  // string context: inside a script element the entities are not decoded, so
+  // a username containing a closing script tag used to terminate this block
+  // and inject arbitrary script (spec 4.6).
+  //
+  // Note the tag is described, not written: the HTML parser ends a script at
+  // the first literal <\/script> it sees, even inside a comment like this one.
+  try {
+    var _u = document.body.dataset.username || '';
+    var _d = document.body.dataset.displayname || '';
+    if (_u) localStorage.setItem('ff_saved_username', _u);
+    if (_d) localStorage.setItem('ff_saved_displayname', _d);
+  } catch (e) { /* private mode: storage unavailable */ }
+
+  var inactivityTimer;
+  function resetInactivity() {
+      clearTimeout(inactivityTimer);
+      inactivityTimer = setTimeout(function() { window.location.href = '/logout'; }, 15 * 60 * 1000);
+  }
+  window.onload = resetInactivity;
+  document.onmousemove = resetInactivity;
+  document.onkeypress = resetInactivity;
+  document.ontouchstart = resetInactivity;
+{% endif %}
+
+// 1. FIX: GLOBAL COMMA FORMATTER PARA SA TEXT INPUTS
+function globalFormat(e) {
+  if(e.target.classList.contains('amt-input')) {
+    var val = e.target.value.replace(/,/g, '').replace(/[^\d.]/g, '');
+    if (val !== '') {
+      var parts = val.split('.');
+      parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+      e.target.value = parts.length > 1 ? parts[0] + '.' + parts[1].substring(0,2) : parts[0];
+    } else { e.target.value = ''; }
+  }
+}
+document.removeEventListener('input', globalFormat);
+document.addEventListener('input', globalFormat);
+
+// 2. FIX: AUTO-HIDE NOTIFICATIONS (Turbo Safe)
+(function hideNotifs() {
+  setTimeout(function() {
+    document.querySelectorAll('.ff-alert:not(.persistent)').forEach(function(alert) {
+      alert.style.transition = 'opacity 0.5s ease';
+      alert.style.opacity = '0';
+      setTimeout(function() { alert.remove(); }, 500);
+    });
+  }, 3000);
+})();
+
+// GLOBAL CLEANUP PARA WALANG MAIWAN NA MODAL O SIRANG UI SA CACHE
+document.addEventListener("turbo:before-cache", function() {
+    document.querySelectorAll('.onboarding-overlay').forEach(function(modal) {
+        modal.style.display = 'none';
+    });
+    document.body.style.overflow = '';
+});
+
+// 3. NATIVE APP BOTTOM NAV HIDE ON SCROLL
+var lastScrollY = window.scrollY || document.documentElement.scrollTop;
+function handleScroll() {
+  var currentScrollY = window.scrollY || document.documentElement.scrollTop;
+  var btmNav = document.querySelector('.bottom-nav');
+  if(!btmNav) return;
+
+  if (currentScrollY <= 0) {
+    btmNav.style.transform = 'translateY(0)';
+    lastScrollY = currentScrollY;
+    return;
+  }
+  if (currentScrollY > lastScrollY && currentScrollY > 10) {
+    btmNav.style.transform = 'translateY(120%)';
+    lastScrollY = currentScrollY;
+  }
+  else if (currentScrollY < lastScrollY) {
+    btmNav.style.transform = 'translateY(0)';
+    lastScrollY = currentScrollY;
+  }
+}
+window.removeEventListener('scroll', handleScroll);
+window.addEventListener('scroll', handleScroll, { passive: true });
+</script>
+</body>
+</html>

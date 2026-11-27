@@ -1,0 +1,1110 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no,viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#0284c7">
+  <title>LedgrFlow</title>
+  <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/bootstrap.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/custom.css') }}">
+  <style>
+    /* Tanggalin ang default browser eye icon para hindi dumoble */
+    input[type="password"]::-ms-reveal,
+    input[type="password"]::-ms-clear,
+    input[type="password"]::-webkit-credentials-auto-fill-button {
+      display: none !important;
+    }
+
+    body{padding-bottom:0}
+    .auth-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:var(--bg)}
+    .auth-card{background:var(--surface);border-radius:24px;padding:32px 24px;box-shadow:var(--sh3);width:100%;max-width:400px}
+    .auth-logo{width:54px;height:54px;border-radius:16px;background:linear-gradient(135deg,var(--blue-solid),var(--blue2));display:flex;align-items:center;justify-content:center;margin:0 auto 14px;box-shadow:0 6px 20px rgba(2,132,199,.35)}
+    .auth-tabs{display:flex;background:var(--surface2);border-radius:14px;padding:4px;margin-bottom:20px;border:1px solid var(--border)}
+    .auth-tab{flex:1;padding:11px;text-align:center;border-radius:10px;font-size:13px;font-weight:700;color:var(--muted);cursor:pointer;transition:all .2s;touch-action:manipulation}
+    .auth-tab.active{background:var(--blue-solid);color:#fff;box-shadow:0 2px 8px rgba(2,132,199,.3)}
+    .auth-panel{display:none}.auth-panel.active{display:block}
+    .divider-or{display:flex;align-items:center;gap:10px;margin:14px 0;color:var(--muted);font-size:12px;font-weight:600}
+    .divider-or::before,.divider-or::after{content:'';flex:1;height:1px;background:var(--border)}
+    /* Full-screen PIN */
+    /* Pinalitan ang display:flex ng display:none para hindi humarang by default */
+    .pin-screen{position:fixed;inset:0;background:linear-gradient(160deg,#0369a1,#0284c7 50%,#38bdf8);z-index:9999;display:none;flex-direction:column;align-items:center;justify-content:center;padding:32px 24px;overscroll-behavior:contain}
+
+    /* Idagdag itong active state para lumabas lang kapag tinawag ng JavaScript */
+    .pin-screen.active{display:flex}
+    .pin-greeting{color:#fff;text-align:center;margin-bottom:32px}
+    .pin-greeting .hi{font-size:12px;opacity:.8;font-weight:600;letter-spacing:.08em;text-transform:uppercase;margin-bottom:4px}
+    .pin-greeting .name{font-size:28px;font-weight:700;margin-bottom:4px}
+    .pin-greeting .sub{font-size:13px;opacity:.75}
+    .pin-dots{display:flex;gap:14px;justify-content:center;margin-bottom:32px}
+    .pin-dot-lg{width:16px;height:16px;border-radius:50%;border:2.5px solid rgba(255,255,255,.5);transition:all .15s}
+    .pin-dot-lg.filled{background:#fff;border-color:#fff;transform:scale(1.1)}
+    .pin-keypad-lg{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;max-width:300px;width:100%}
+    .pin-key-lg{height:72px;border-radius:20px;border:none;background:rgba(255,255,255,.18);backdrop-filter:blur(8px);font-size:24px;font-weight:700;cursor:pointer;color:#fff;font-family:var(--font);transition:all .1s;touch-action:manipulation;display:flex;align-items:center;justify-content:center}
+    .pin-key-lg:active{background:rgba(255,255,255,.4);transform:scale(.92)}
+    .pin-key-lg.empty{background:transparent;cursor:default;pointer-events:none}
+    .pin-key-lg.del{font-size:20px}
+    .pin-switch-btn{margin-top:24px;background:transparent;border:1px solid rgba(255,255,255,.4);border-radius:20px;color:rgba(255,255,255,.8);font-size:13px;font-weight:600;cursor:pointer;font-family:var(--font);touch-action:manipulation;padding:10px 24px}
+    /* Register PIN setup */
+    .reg-pin-dots{display:flex;gap:10px;justify-content:center;margin:10px 0 12px}
+    .reg-pin-dot{width:10px;height:10px;border-radius:50%;border:2px solid var(--border);transition:all .15s}
+    .reg-pin-dot.filled{background:var(--blue-solid);border-color:var(--blue)}
+    .reg-pin-keypad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:240px;margin:0 auto}
+    .reg-pin-key{height:52px;border-radius:12px;border:1.5px solid var(--border);background:var(--surface2);font-size:18px;font-weight:700;cursor:pointer;color:var(--text);font-family:var(--font);transition:all .1s;touch-action:manipulation}
+    .reg-pin-key:active{background:var(--blue-solid);color:#fff;border-color:var(--blue);transform:scale(.93)}
+    .reg-pin-key.empty{background:transparent;border:none;cursor:default;pointer-events:none}
+
+    @keyframes shake { 0%, 100% {transform: translateX(0);} 20%, 60% {transform: translateX(-6px);} 40%, 80% {transform: translateX(6px);} }
+    .shake-anim { animation: shake 0.4s ease-in-out; }
+    .pin-dot-lg.error { border-color: #ef4444; background: rgba(239, 68, 68, 0.3); }
+    /* Walkthrough */
+    .wt-overlay{position:fixed;inset:0;background:rgba(15,23,42,.85);z-index:9000;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;backdrop-filter:blur(4px)}
+    .wt-card{background:var(--surface);border-radius:28px;padding:32px 24px;box-shadow:0 20px 40px rgba(0,0,0,0.2);width:100%;max-width:400px;text-align:center;}
+    @keyframes floatAnim { 0%, 100% {transform:translateY(0);} 50% {transform:translateY(-8px);} }
+  </style>
+  <script>
+    // ANTI-FOUC (Tinatanggal ang white flash)
+    (function(){
+      var t = localStorage.getItem('ff-theme') || 'light';
+      document.documentElement.setAttribute('data-theme', t);
+    })();
+  </script>
+</head>
+<body class="page-auth"{% if request.args.get('deleted') == '1' %} data-account-deleted="1"{% endif %}>
+
+<div id="offlineBanner" style="display:none; background:var(--red); color:#fff; text-align:center; padding:8px; font-size:12px; font-weight:700; position:fixed; top:0; left:0; right:0; z-index:99999; box-shadow: 0 2px 10px rgba(239, 68, 68, 0.4);">
+  ⚠️ You are offline. Please connect to the internet to log in or sync new data.
+</div>
+
+<script>
+  if (!window.authOfflineScriptLoaded) {
+      window.authOfflineScriptLoaded = true;
+
+      window.checkAuthOfflineStatus = function() {
+          var banner = document.getElementById('offlineBanner');
+          if (banner) {
+              banner.style.display = navigator.onLine ? 'none' : 'block';
+          }
+      };
+
+      window.addEventListener('offline', window.checkAuthOfflineStatus);
+      window.addEventListener('online', window.checkAuthOfflineStatus);
+  }
+
+  if (window.checkAuthOfflineStatus) window.checkAuthOfflineStatus();
+</script>
+
+<div class="pin-screen" id="pinScreen" style="display:{% if last_user %}flex{% else %}none{% endif %};">
+
+  <div id="pinPadContainer" style="display:flex; flex-direction:column; align-items:center; width:100%;">
+    <div class="pin-greeting">
+      <div class="hi">Welcome back</div>
+      <div class="name" id="pinGreetName" style="transition: opacity 0.3s ease;"></div>
+      <div class="sub">Enter your PIN to continue</div>
+    </div>
+    <div id="pinErrorDisplay" style="display:none; width:100%; max-width:300px; text-align:center; padding:12px 16px; margin-bottom:24px; background:#fff; color:#e11d48; border-radius:16px; font-size:13px; font-weight:700; box-shadow: 0 4px 14px rgba(225, 29, 72, 0.3);"></div>
+    <form method="POST" action="{{ url_for('auth') }}" id="pinForm">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="pin_login">
+      <input type="hidden" name="username" id="pinUsername">
+      <input type="hidden" name="pin" id="pinValue">
+      <div class="pin-dots">
+        <div class="pin-dot-lg" id="pld0"></div><div class="pin-dot-lg" id="pld1"></div>
+        <div class="pin-dot-lg" id="pld2"></div><div class="pin-dot-lg" id="pld3"></div>
+        <div class="pin-dot-lg" id="pld4"></div><div class="pin-dot-lg" id="pld5"></div>
+      </div>
+      <div class="pin-keypad-lg">
+        {% for d in ['1','2','3','4','5','6','7','8','9','','0','⌫'] %}
+        <button type="button" class="pin-key-lg {% if d=='' %}empty{% endif %} {% if d=='⌫' %}del{% endif %}"
+                onclick="pinKeyPress('{{ d }}')" {{ 'disabled' if d=='' }}>{{ d }}</button>
+        {% endfor %}
+      </div>
+    </form>
+    <button class="pin-switch-btn" onclick="showPasswordLogin()">Log in with a different account</button>
+  </div>
+</div>
+
+<!-- ── AUTH CARD ── -->
+<div class="auth-wrap" id="authWrap" style="display:{% if last_user %}none{% else %}flex{% endif %};">
+  {# Computer only (>=1024px): says what the app is, beside the card. #}
+  <aside class="auth-brand">
+    <h1>All your money, in one clear place.</h1>
+    <p>LedgrFlow keeps your cash, bank accounts and e-wallets together with your spending, budgets, bills and debts.</p>
+    <ul class="auth-points">
+      <li><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg></span><div><b>Know what you have</b><span>Every account and its balance on one screen.</span></div></li>
+      <li><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></span><div><b>Never miss a due date</b><span>Bills, installments and debts, with alerts before they are due.</span></div></li>
+      <li><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16M7 16v-4M12 16V6M17 16v-7"/></svg></span><div><b>See where it goes</b><span>Budgets, goals and charts that show your spending at a glance.</span></div></li>
+      <li><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span><div><b>Private</b><span>It never connects to your bank. You type your balances yourself.</span></div></li>
+    </ul>
+  </aside>
+  <div class="auth-card" style="position:relative;">
+    <button type="button" class="auth-theme-btn" onclick="toggleTheme()" title="Switch light / dark" aria-label="Switch light or dark mode"><span class="theme-ico" aria-hidden="true"><svg class="sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg><svg class="moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></span></button>
+    <div class="text-center mb-4 mt-2">
+      <div class="auth-logo">
+        <svg width="26" height="26" viewBox="0 0 22 22" fill="none">
+          <path d="M11 2C9 3.5 7 5.5 7 8c0 2.5 2 4 4 4s4 1.5 4 4c0 3-4 4-4 4" stroke="white" stroke-width="2.2" stroke-linecap="round"/>
+          <path d="M11 0v2M11 20v2" stroke="white" stroke-width="2.2" stroke-linecap="round"/>
+          <path d="M8 6h6M8 16h6" stroke="white" stroke-width="1.6" stroke-linecap="round" opacity=".75"/>
+        </svg>
+      </div>
+      <h4 style="font-weight:700;margin-top:12px;margin-bottom:2px;font-family:var(--font)">LedgrFlow</h4>
+      <p style="font-size:12px;color:var(--muted);margin:0">Your Money, Simplified.</p>
+    </div>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}{% for cat,msg in messages %}
+        {% if cat != 'pin_error' %}
+        <div class="ff-alert {{ 'success' if cat=='success' else 'error' if cat=='error' else 'info' }}">{{ msg }}</div>
+        {% endif %}
+      {% endfor %}{% endif %}
+    {% endwith %}
+
+    <div class="auth-tabs">
+      <div class="auth-tab {% if mode=='login' %}active{% endif %}" onclick="switchTab('login')" id="tabLogin">Log In</div>
+      <div class="auth-tab {% if mode=='register' %}active{% endif %}" onclick="switchTab('register')" id="tabReg">Create Account</div>
+    </div>
+
+    <!-- LOGIN -->
+    <div class="auth-panel {% if mode=='login' %}active{% endif %}" id="panelLogin">
+      <form method="POST" action="{{ url_for('auth') }}" id="loginForm">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="login">
+        <input type="text" name="username" id="loginUsername" class="ff-input" placeholder="Username" autocomplete="username" required>
+        <div style="position: relative; margin-bottom: 8px;">
+          <input type="password" id="loginPasswordField" name="password" class="ff-input mb-0" placeholder="Password" autocomplete="current-password" required>
+          <span onclick="togglePassword(this.previousElementSibling.id, this)" style="position: absolute; right: 14px; top: 14px; cursor: pointer; color:var(--text); opacity: 0.6; display:flex;">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+          </span>
+        </div>
+        <div style="text-align:right; margin-bottom:16px;">
+          <button type="button" onclick="openFpModal()" style="background:none;border:none;color:var(--blue);font-size:12px;font-weight:700;cursor:pointer;padding:0;">Forgot Password?</button>
+        </div>
+        <button type="submit" class="btn-primary">Log In</button>
+      </form>
+    </div>
+
+    <!-- REGISTER -->
+    <div class="auth-panel {% if mode=='register' %}active{% endif %}" id="panelReg">
+      <form method="POST" action="{{ url_for('auth') }}" id="regForm" onsubmit="return validateRegForm(event)">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="register">
+        <input type="hidden" name="setup_pin" id="regPinValue">
+
+        <div id="regStep1">
+          <input type="text" name="first_name" id="regFirstName" class="ff-input" value="{{ reg.first_name if reg else '' }}" placeholder="First Name" autocomplete="given-name" required>
+          <input type="text" name="middle_name" class="ff-input" value="{{ reg.middle_name if reg else '' }}" placeholder="Middle Name / Initial (Optional)" autocomplete="additional-name">
+          <input type="text" name="last_name" id="regLastName" class="ff-input" value="{{ reg.last_name if reg else '' }}" placeholder="Last Name" autocomplete="family-name" required>
+          <div id="regErr1" style="color:var(--red); font-size:12px; margin-top:-8px; margin-bottom:12px; display:none; text-align:center; font-weight:600;">Please fill in all required fields.</div>
+          <button type="button" class="btn-primary" onclick="goToRegStep(2)">Next</button>
+        </div>
+
+        <div id="regStep2" style="display:none;">
+          <input type="text" name="username" id="regUsername" class="ff-input" value="{{ reg.username if reg else '' }}" placeholder="Desired Username" autocomplete="username" required>
+
+          <div style="position: relative; margin-bottom: 4px;">
+            <input type="password" id="regPasswordField" name="password" class="ff-input mb-0" placeholder="Password (min. 6 characters)" autocomplete="new-password" required>
+            <span onclick="togglePassword('regPasswordField', this)" style="position: absolute; right: 14px; top: 14px; cursor: pointer; color:var(--text); opacity: 0.6; display:flex;">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+            </span>
+          </div>
+          <div style="height: 4px; background: transparent; border-radius: 2px; margin-bottom: 8px; overflow: hidden;">
+            <div id="strengthBar" style="height: 100%; width: 0%; transition: 0.3s;"></div>
+          </div>
+
+          <div style="position: relative; margin-bottom: 14px;">
+            <input type="password" id="regConfirmPasswordField" class="ff-input mb-0" placeholder="Confirm Password" required>
+          </div>
+          <div id="passErr" style="color:var(--red); font-size:12px; margin-top:-8px; margin-bottom:8px; display:none; text-align:right;">Passwords do not match!</div>
+
+          <input type="email" name="email" id="regEmail" class="ff-input" value="{{ reg.email if reg else '' }}" placeholder="Email Address (for recovery)" autocomplete="email" required>
+
+          <div style="background:var(--surface2);border-radius:14px;padding:14px;border:1.5px solid var(--border);margin-bottom:14px;text-align:left;">
+            <div style="font-size:13px;font-weight:700;margin-bottom:8px;color:var(--text)">Security Question Setup</div>
+            <input type="hidden" name="recovery_question" id="recQuestionVal" required>
+            <div class="ff-input" id="recQuestionDisplay" onclick="openRecoveryModal('rec')" style="margin-bottom:8px;padding:14px 16px;font-size:13px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;color:var(--muted);">
+              <span>Select a security question</span>
+              <span>▾</span>
+            </div>
+            <input type="text" name="recovery_answer" id="regRecAnswer" class="ff-input mb-0" placeholder="Your Answer" style="font-size:13px;" required>
+          </div>
+
+          <div id="regErr2" style="color:var(--red); font-size:12px; margin-top:-6px; margin-bottom:12px; display:none; text-align:center; font-weight:600;">Please fill in all required fields and setup a security question.</div>
+
+          <div style="display:flex; gap:8px;">
+            <button type="button" class="btn-outline" style="flex:1" onclick="goToRegStep(1)">Back</button>
+            <button type="button" class="btn-primary" style="flex:1" onclick="goToRegStep(3)">Next</button>
+          </div>
+        </div>
+
+        <div id="regStep3" style="display:none;">
+          <div id="pinChoiceSec">
+            <div style="font-size:14px;font-weight:700;margin-bottom:8px;text-align:center;">Do you want to set a PIN?</div>
+            <div style="font-size:12px;color:var(--muted);margin-bottom:16px;text-align:center;">A PIN allows faster logins. You can also set this up later.</div>
+            <div style="display:flex; gap:8px;">
+              <button type="button" class="btn-outline" style="flex:1; padding:10px; font-size:12px;" onclick="submitFresh(document.getElementById('regForm'))">No, Skip & Create</button>
+              <button type="button" class="btn-primary" style="flex:1; padding:10px; font-size:12px;" onclick="startRegPinSetup()">Yes, Set PIN</button>
+            </div>
+            <div style="text-align:center; margin-top:16px;">
+              <button type="button" style="background:none;border:none;color:var(--muted);font-size:12px;cursor:pointer;font-weight:700;" onclick="goToRegStep(2)">Back</button>
+            </div>
+          </div>
+
+          <div id="pinPadSec" style="display:none; background:var(--surface2);border-radius:14px;padding:14px;border:1.5px solid var(--border);">
+            <div id="regPinTitle" style="font-size:13px;font-weight:700;margin-bottom:2px;text-align:center;">Enter Desired PIN</div>
+            <div id="regPinSub" style="font-size:12px;color:var(--muted);margin-bottom:10px;text-align:center;">Min. 6 digits.</div>
+            <div class="reg-pin-dots">
+              <div class="reg-pin-dot" id="rpd0"></div><div class="reg-pin-dot" id="rpd1"></div>
+              <div class="reg-pin-dot" id="rpd2"></div><div class="reg-pin-dot" id="rpd3"></div>
+              <div class="reg-pin-dot" id="rpd4"></div><div class="reg-pin-dot" id="rpd5"></div>
+            </div>
+            <div class="reg-pin-keypad">
+              {% for d in ['1','2','3','4','5','6','7','8','9','','0','⌫'] %}
+              <button type="button" class="reg-pin-key {% if d=='' %}empty{% endif %}" onclick="regPinKeyMulti('{{ d }}')" {{ 'disabled' if d=='' }}>{{ d }}</button>
+              {% endfor %}
+            </div>
+            <div id="regPinErr" style="color:var(--red); font-size:12px; margin-top:10px; display:none; text-align:center;">PINs do not match! Try again.</div>
+            <div style="display:flex; gap:8px; margin-top:14px;">
+              <button type="button" class="btn-outline" style="flex:1; padding:8px; font-size:12px;" onclick="cancelRegPinSetup()">Cancel</button>
+              <button type="button" class="btn-primary" style="flex:1; padding:8px; font-size:12px;" id="regPinNextBtn" disabled onclick="handleRegPinNext()">Next</button>
+            </div>
+          </div>
+        </div>
+      </form>
+    </div>
+
+    <div style="text-align:center; margin-top:24px; margin-bottom:8px;">
+      <button onclick="startWalkthrough()" style="background:none;border:none;color:var(--blue);font-size:13px;font-weight:700;cursor:pointer;font-family:var(--font);padding:8px; display:inline-flex; align-items:center; gap:6px;">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M12 16v-4"></path><path d="M12 8h.01"></path></svg>
+        What is LedgrFlow?
+      </button>
+    </div>
+
+    <div style="text-align:center; font-size:12px; color:var(--muted); margin-top:16px; font-weight:600; letter-spacing:0.5px;">
+      &copy; 2026 LedgrFlow &nbsp;|&nbsp; All Rights Reserved
+    </div>
+
+  </div>
+</div>
+
+<!-- WALKTHROUGH -->
+<div id="forgotModal" class="onboarding-overlay" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.85);z-index:9000;align-items:center;justify-content:center;backdrop-filter:blur(4px);padding:20px;">
+  <div class="ff-card" style="width:100%;max-width:320px;padding:24px;text-align:center;border-radius:24px;box-shadow:var(--sh3);position:relative;">
+    <button onclick="resetFpModal()" style="position:absolute;top:10px;right:10px;background:none;border:none;font-size:22px;color:var(--muted);padding:5px;cursor:pointer">✕</button>
+    <div style="margin-bottom:16px;color:var(--blue);display:flex;justify-content:center;">
+      <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 9.9-1"></path></svg>
+    </div>
+    <div style="font-weight:700;font-size:16px;margin-bottom:16px">Password Recovery</div>
+
+    <input type="hidden" id="fpUsername">
+    <div id="fpMethodSelect">
+      <div style="font-size:13px; color:var(--muted); margin-bottom:16px;">Choose how you want to recover your password:</div>
+      <button type="button" class="btn-primary w-100 mb-2" onclick="showFpSecQ()" style="min-height:44px; padding:10px; background:var(--surface2); color:var(--text); border:1px solid var(--border);">Use Security Question</button>
+      <button type="button" class="btn-primary w-100" onclick="showFpOtp()" style="min-height:44px; padding:10px; background:#4285F4; border:none;">Send OTP to Email</button>
+    </div>
+
+    <div id="fpStep1_SecQ" style="display:none;">
+      <input type="text" id="fpUsernameSecQ" class="ff-input" placeholder="Enter your username">
+      <button type="button" class="btn-primary w-100" onclick="fpGetQuestion()">Next</button>
+      <button type="button" style="background:none;border:none;color:var(--muted);font-size:12px;cursor:pointer;font-weight:700;margin-top:12px;" onclick="backToFpMethod()">Back</button>
+      <div id="fpErr1_SecQ" style="color:var(--red); font-size:12px; margin-top:10px; display:none;"></div>
+    </div>
+
+    <div id="fpStep1_OTP" style="display:none;">
+      <input type="email" id="fpEmailOTP" class="ff-input" placeholder="Enter your email address">
+      <button type="button" class="btn-primary w-100" onclick="fpSendOTP(this)">Send OTP to Email</button>
+      <button type="button" style="background:none;border:none;color:var(--muted);font-size:12px;cursor:pointer;font-weight:700;margin-top:12px;" onclick="backToFpMethod()">Back</button>
+      <div id="fpErr1_OTP" style="color:var(--red); font-size:12px; margin-top:10px; display:none;"></div>
+    </div>
+
+    <div id="fpStepOTP" style="display:none; text-align:center;">
+      <div style="font-size:12px; font-weight:700; color:var(--text); margin-bottom:8px; line-height:1.4;" id="fpOtpText"></div>
+      <input type="text" id="fpOtpCode" class="ff-input" placeholder="Enter 6-digit Code" style="text-align:center; font-size:18px; font-weight:700; letter-spacing:4px;">
+      <button class="btn-primary w-100" onclick="fpVerifyOTP()" style="min-height:44px;padding:10px;">Verify Code</button>
+      <button type="button" style="background:none;border:none;color:var(--muted);font-size:12px;cursor:pointer;font-weight:700;margin-top:12px;" onclick="backToFpMethod()">Back</button>
+      <div id="fpErrOtp" style="color:var(--red); font-size:12px; margin-top:10px; display:none;"></div>
+    </div>
+
+    <div id="fpStepNewPass" style="display:none; text-align:left;">
+      <div style="font-size:12px; font-weight:700; color:var(--text); margin-bottom:8px;">Create New Password</div>
+      <input type="password" id="fpOtpNewPass" class="ff-input mb-3" placeholder="New Password (min 6 chars)">
+      <button class="btn-primary w-100" onclick="fpResetPasswordOTP()" style="min-height:44px;padding:10px;">Reset Password</button>
+      <div id="fpErrNewPass" style="color:var(--red); font-size:12px; margin-top:10px; display:none;"></div>
+    </div>
+
+    <div id="fpStep2" style="display:none; text-align:left;">
+      <div style="font-size:12px; font-weight:700; color:var(--text); margin-bottom:8px; line-height:1.4;" id="fpQuestionText"></div>
+      <input type="text" id="fpAnswer" class="ff-input" placeholder="Your Answer">
+      <input type="password" id="fpNewPass" class="ff-input mb-3" placeholder="New Password (min 6 chars)">
+      <button class="btn-primary w-100" onclick="fpResetPassword()" style="min-height:44px;padding:10px;">Reset Password</button>
+      <button type="button" style="background:none;border:none;color:var(--muted);font-size:12px;cursor:pointer;font-weight:700;margin-top:12px; width:100%; text-align:center;" onclick="backToFpMethod()">Back</button>
+      <div id="fpErr2" style="color:var(--red); font-size:12px; margin-top:10px; display:none; text-align:center;"></div>
+    </div>
+
+    <div id="fpStep3" style="display:none;">
+      <div style="font-size:13px; color:var(--green); font-weight:700; margin-bottom:16px;">Password reset successful!</div>
+      <button class="btn-primary" onclick="window.location.href='/'" style="min-height:44px;padding:10px;">Back to Login</button>
+    </div>
+  </div>
+</div>
+
+<div id="recoveryModal" class="onboarding-overlay" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.85);z-index:9000;align-items:flex-end;justify-content:center;backdrop-filter:blur(4px);">
+  <div style="background:var(--surface);border-radius:24px 24px 0 0;padding:24px;width:100%;max-width:480px;max-height:80vh;overflow-y:auto;position:relative;">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <h6 style="font-weight:700;margin:0;">Security Question</h6>
+      <button type="button" onclick="document.getElementById('recoveryModal').style.display='none'" style="background:none;border:none;font-size:24px;color:var(--muted);padding:0;cursor:pointer;">✕</button>
+    </div>
+    <div style="display:flex; flex-direction:column; gap:8px;">
+      <div onclick='selectRecoveryQ("What was the name of your first pet?")' style="padding:14px; background:var(--surface2); border-radius:12px; font-weight:700; font-size:13px; cursor:pointer; border:1px solid var(--border);">What was the name of your first pet?</div>
+      <div onclick='selectRecoveryQ("What city were you born in?")' style="padding:14px; background:var(--surface2); border-radius:12px; font-weight:700; font-size:13px; cursor:pointer; border:1px solid var(--border);">What city were you born in?</div>
+      <div onclick='selectRecoveryQ("What is your mother&#39;s maiden name?")' style="padding:14px; background:var(--surface2); border-radius:12px; font-weight:700; font-size:13px; cursor:pointer; border:1px solid var(--border);">What is your mother's maiden name?</div>
+      <div onclick='selectRecoveryQ("What was the name of your elementary school?")' style="padding:14px; background:var(--surface2); border-radius:12px; font-weight:700; font-size:13px; cursor:pointer; border:1px solid var(--border);">What was the name of your elementary school?</div>
+    </div>
+  </div>
+</div>
+
+<div id="wtOverlay" class="wt-overlay" style="display:none;">
+  <div class="wt-card">
+    <div id="wtStep" style="text-align:center; min-height:180px;"></div>
+    <div style="display:flex; gap:8px; justify-content:center; margin:24px 0 32px;" id="wtDots"></div>
+    <button onclick="wtNext()" class="btn-primary" style="margin-bottom:12px; min-height:50px; font-size:15px;" id="wtBtn">Continue</button>
+    <button onclick="document.getElementById('wtOverlay').style.display='none'" style="background:transparent;border:none;color:var(--muted);font-size:13px;font-weight:700;cursor:pointer;font-family:var(--font);width:100%;padding:8px;">Skip Tour</button>
+  </div>
+</div>
+
+<script>
+// ── RECOVERY QUESTION SELECTOR ──
+var currentRecoveryTarget = 'rec';
+function openRecoveryModal(targetPrefix) {
+  currentRecoveryTarget = targetPrefix;
+  document.getElementById('recoveryModal').style.display = 'flex';
+}
+
+function selectRecoveryQ(q) {
+  var valEl = document.getElementById(currentRecoveryTarget + 'QuestionVal');
+  if(valEl) valEl.value = q;
+
+  var displayEl = document.getElementById(currentRecoveryTarget + 'QuestionDisplay');
+  if(displayEl) {
+      var spanEl = displayEl.querySelector('span');
+      if(spanEl) {
+          spanEl.textContent = q;
+          spanEl.style.color = 'var(--text)';
+      }
+  }
+  document.getElementById('recoveryModal').style.display = 'none';
+}
+
+function applyTheme(t){
+  document.documentElement.setAttribute('data-theme',t);
+  localStorage.setItem('ff-theme',t);
+  // The sun/moon icon follows data-theme in CSS (.theme-ico), as in layout.html.
+}
+function toggleTheme(){
+  var cur = document.documentElement.getAttribute('data-theme') || 'light';
+  applyTheme(cur === 'dark' ? 'light' : 'dark');
+}
+
+// ── PASSWORD UI LOGIC ────────────────────────────────────────────────────────
+function togglePassword(inputId, iconEl) {
+  var pwField = document.getElementById(inputId);
+  if (pwField && pwField.type === "password") {
+    pwField.type = "text";
+    iconEl.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
+    iconEl.style.opacity = "1";
+  } else if (pwField) {
+    pwField.type = "password";
+    iconEl.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
+    iconEl.style.opacity = "0.6";
+  }
+}
+
+// This page only renders for someone who is signed out, so whoever gets past
+// it has just proved who they are. layout.html's app lock reads this flag;
+// closing the installed app empties sessionStorage and the lock asks again.
+try { sessionStorage.setItem('ff_unlocked', '1'); sessionStorage.removeItem('ff_hidden_at'); } catch (e) {}
+
+// Forget the remembered user BEFORE initAuth() decides what to show. Both of
+// these used to run after it, by which time the PIN screen was already up
+// from the saved name: it greeted an account that had just been deleted, and
+// it replaced the "Invalid username or password." message with a keypad.
+if (document.body.dataset.accountDeleted) {
+  try { localStorage.removeItem('ff_saved_username'); localStorage.removeItem('ff_saved_displayname'); } catch (e) {}
+}
+{% with general_errs = get_flashed_messages(category_filter=['error']) %}
+  {% if general_errs %}
+  try {
+    localStorage.removeItem('ff_saved_username');
+    localStorage.removeItem('ff_saved_displayname');
+  } catch (e) {}
+  {% endif %}
+{% endwith %}
+
+// ── SAFE EVENT LISTENERS (Turbo Safe) ──
+function initAuth() {
+  savedUser = localStorage.getItem('ff_saved_username') || '';
+  savedDisplayName = localStorage.getItem('ff_saved_displayname') || ''; // Tinanggal ang fallback na savedUser
+
+  var svgEye = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
+
+  var tabLogin = document.getElementById('tabLogin');
+  if(tabLogin) {
+      tabLogin.addEventListener('click', function() {
+          var loginPw = document.getElementById('loginPasswordField');
+          if(loginPw) {
+              loginPw.type = "password";
+              loginPw.nextElementSibling.innerHTML = svgEye;
+              loginPw.nextElementSibling.style.opacity = "0.6";
+          }
+      });
+  }
+
+  var tabReg = document.getElementById('tabReg');
+  if(tabReg) {
+      tabReg.addEventListener('click', function() {
+          var regPw = document.getElementById('regPasswordField');
+          if(regPw) {
+              regPw.type = "password";
+              regPw.nextElementSibling.innerHTML = svgEye;
+              regPw.nextElementSibling.style.opacity = "0.6";
+          }
+      });
+  }
+
+  var regPw = document.getElementById("regPasswordField");
+  if(regPw) {
+    regPw.oninput = function() {
+      var val = this.value;
+      var strength = 0;
+      if (val.length >= 6) strength += 1;
+      if (val.match(/[A-Z]/)) strength += 1;
+      if (val.match(/[0-9]/)) strength += 1;
+      if (val.match(/[^a-zA-Z0-9]/)) strength += 1;
+
+      var bar = document.getElementById("strengthBar");
+      var text = document.getElementById("strengthText");
+
+      if(!bar || !text) return;
+
+      if (val.length === 0) {
+        bar.style.width = "0%"; text.innerText = "";
+      } else if (strength <= 1) {
+        bar.style.width = "33%"; bar.style.background = "#ef4444"; text.innerText = "Weak"; text.style.color = "#ef4444";
+      } else if (strength === 2 || strength === 3) {
+        bar.style.width = "66%"; bar.style.background = "#f59e0b"; text.innerText = "Good"; text.style.color = "#f59e0b";
+      } else {
+        bar.style.width = "100%"; bar.style.background = "#10b981"; text.innerText = "Strong"; text.style.color = "#10b981";
+      }
+    };
+  }
+
+  document.querySelectorAll('form').forEach(function(f) {
+      f.addEventListener('submit', function() {
+          var u = f.querySelector('input[name="username"]');
+          if(u && u.value) localStorage.setItem('ff_saved_username', u.value);
+      });
+  });
+
+  // Load PIN screen cleanly without flashes
+  localStorage.removeItem('ff_pin_attempts');
+  if(savedUser) {
+    showPinPadFor(savedUser, savedDisplayName);
+  }
+}
+initAuth(); // Instant execution
+
+// ── TABS ─────────────────────────────────────────────────────────────────────
+function switchTab(tab){
+  document.querySelectorAll('.auth-tab').forEach(function(t){ t.classList.remove('active'); });
+  document.querySelectorAll('.auth-panel').forEach(function(p){ p.classList.remove('active'); });
+  var tEl = document.getElementById('tab'+(tab==='login'?'Login':'Reg'));
+  var pEl = document.getElementById('panel'+(tab==='login'?'Login':'Reg'));
+  if(tEl) tEl.classList.add('active');
+  if(pEl) pEl.classList.add('active');
+  // A message belongs to the form that produced it. "Invalid username or
+  // password." used to follow the user onto the Create Account tab.
+  document.querySelectorAll('.auth-card .ff-alert').forEach(function(a){ a.remove(); });
+}
+
+// ── NATIVE PIN LOGIN FLOW ────────────────────────
+var pinStr = '';
+var savedUser = localStorage.getItem('ff_saved_username') || '';
+var savedDisplayName = localStorage.getItem('ff_saved_displayname') || ''; // Tinanggal din ang fallback dito
+var lastUserTried = "{{ last_user }}";
+var onloadPinError = "";
+
+
+function showPinPadFor(username, displayName){
+  var promptEl = document.getElementById('pinUserPrompt');
+  if(promptEl) promptEl.style.display = 'none';
+
+  var padEl = document.getElementById('pinPadContainer');
+  if(padEl) padEl.style.display = 'flex';
+
+  var userEl = document.getElementById('pinUsername');
+  if(userEl) userEl.value = username;
+
+  var greetEl = document.getElementById('pinGreetName');
+  if(greetEl) {
+      if (displayName && displayName !== username) {
+          greetEl.textContent = 'Hi, ' + displayName.split(' ')[0] + '!';
+          greetEl.style.opacity = '1';
+      } else {
+          greetEl.textContent = ''; // Blank muna para walang flash ng username
+          greetEl.style.opacity = '0';
+      }
+
+      fetch('/get_name', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({username: username})
+      })
+      .then(function(r){ return r.json(); })
+      .then(function(data){
+          if(data.display_name && data.display_name !== username) {
+              localStorage.setItem('ff_saved_displayname', data.display_name);
+              greetEl.textContent = 'Hi, ' + data.display_name.split(' ')[0] + '!';
+              greetEl.style.transition = 'opacity 0.2s ease';
+              greetEl.style.opacity = '1';
+          } else if (data.display_name) {
+              greetEl.textContent = 'Hi, ' + data.display_name.split(' ')[0] + '!';
+              greetEl.style.transition = 'opacity 0.2s ease';
+              greetEl.style.opacity = '1';
+          }
+      }).catch(function(e){});
+  }
+
+  if (onloadPinError) {
+    var errEl = document.getElementById('pinErrorDisplay');
+    if(errEl) {
+        errEl.textContent = onloadPinError;
+        errEl.style.display = 'block';
+    }
+    onloadPinError = "";
+  } else {
+    var errEl = document.getElementById('pinErrorDisplay');
+    if(errEl) errEl.style.display = 'none';
+  }
+
+  var screenEl = document.getElementById('pinScreen');
+  if(screenEl) screenEl.style.display = 'flex';
+
+  var authEl = document.getElementById('authWrap');
+  if(authEl) authEl.style.display = 'none';
+
+  pinStr = ''; updatePinDots();
+}
+
+function showPasswordLogin(){
+  localStorage.removeItem('ff_saved_username');
+  localStorage.removeItem('ff_saved_displayname');
+  localStorage.removeItem('ff_pin_attempts');
+  savedUser = '';
+  savedDisplayName = '';
+
+  var tUser = document.getElementById('tempPinUser');
+  if(tUser) tUser.value = '';
+
+  var pScreen = document.getElementById('pinScreen');
+  if(pScreen) pScreen.style.display = 'none';
+
+  var aWrap = document.getElementById('authWrap');
+  if(aWrap) aWrap.style.display = 'flex';
+
+  pinStr = '';
+}
+
+function pinKeyPress(k){
+  if(k==='⌫') pinStr = pinStr.slice(0,-1);
+  else if(pinStr.length < 6 && /\d/.test(k)) pinStr += k;
+  updatePinDots();
+
+  if(pinStr.length === 6){
+    var pv = document.getElementById('pinValue');
+    if(pv) pv.value = pinStr;
+
+    var errEl = document.getElementById('pinErrorDisplay');
+    if(errEl) {
+        errEl.textContent = "Verifying, Please Wait!";
+        errEl.style.display = 'block';
+        errEl.style.color = '#fff';
+        errEl.style.background = 'rgba(255,255,255,0.2)';
+        errEl.style.boxShadow = 'none';
+    }
+
+    // Refresh the CSRF token first: this screen is often reached by the
+    // inactivity auto-logout and left open past the 15-minute session.
+    freshCsrf().then(function () {
+        var fd = new FormData(document.getElementById('pinForm'));
+        return fetch("{{ url_for('auth') }}", {
+            method: 'POST',
+            body: fd,
+            headers: { 'X-Requested-With': 'XMLHttpRequest' }
+        }).then(function (res) {
+            return res.json().then(function (data) { return { res: res, data: data }; });
+        });
+    })
+    .then(function (r) {
+        var res = r.res, data = r.data;
+        if (data.ok) {
+            window.location.href = data.redirect;
+        } else if (data.csrf || res.status === 429) {
+            // A session or throttle problem, not a wrong PIN. Say so, and do
+            // not spend one of the three attempts on it.
+            showPinNotice(data.error || 'Please try again.');
+        } else {
+            handlePinError();
+        }
+    })
+    .catch(function () {
+        // Offline, or the server answered with something other than JSON.
+        // Neither is a verdict on the PIN, so it must not count as a miss --
+        // it used to, and three of them wiped the saved username.
+        showPinNotice('Could not reach the server. Please check your connection and try again.');
+    });
+  }
+}
+
+function showPinNotice(msg) {
+    var errEl = document.getElementById('pinErrorDisplay');
+    if (errEl) {
+        errEl.textContent = msg;
+        errEl.style.display = 'block';
+        errEl.style.color = '#fff';
+        errEl.style.background = 'rgba(255,255,255,0.2)';
+        errEl.style.boxShadow = 'none';
+    }
+    pinStr = '';
+    updatePinDots();
+}
+
+function handlePinError() {
+    var attempts = parseInt(localStorage.getItem('ff_pin_attempts') || '0') + 1;
+    localStorage.setItem('ff_pin_attempts', attempts);
+
+    if(attempts >= 3) {
+        localStorage.removeItem('ff_pin_attempts');
+        localStorage.removeItem('ff_saved_username');
+        localStorage.removeItem('ff_saved_displayname');
+        savedUser = '';
+        savedDisplayName = '';
+
+        var mainErr = document.createElement('div');
+        mainErr.className = 'ff-alert error';
+        mainErr.textContent = "Too many incorrect PIN attempts. Please log in with your password.";
+        var tabs = document.querySelector('.auth-tabs');
+        if(tabs) tabs.insertAdjacentElement('beforebegin', mainErr);
+
+        showPasswordLogin();
+    } else {
+        var errEl = document.getElementById('pinErrorDisplay');
+        if(errEl) {
+            errEl.textContent = "Incorrect PIN. " + (3 - attempts) + " attempts left.";
+            errEl.style.display = 'block';
+            errEl.style.color = '#e11d48';
+            errEl.style.background = '#fff';
+            errEl.style.boxShadow = '0 4px 14px rgba(225, 29, 72, 0.3)';
+        }
+        var dotsBox = document.querySelector('.pin-dots');
+        if(dotsBox) {
+            dotsBox.classList.add('shake-anim');
+            document.querySelectorAll('.pin-dot-lg').forEach(function(d) { d.classList.add('error'); });
+            setTimeout(function() {
+                dotsBox.classList.remove('shake-anim');
+                document.querySelectorAll('.pin-dot-lg').forEach(function(d) { d.classList.remove('error'); });
+            }, 500);
+        }
+        pinStr = '';
+        updatePinDots();
+    }
+}
+
+function updatePinDots(){
+  for(var i=0;i<6;i++) {
+      var d = document.getElementById('pld'+i);
+      if(d) d.classList.toggle('filled',i<pinStr.length);
+  }
+}
+
+// ── REGISTRATION MULTI-STEP & PIN LOGIC ──────────────────────────────────────
+function goToRegStep(step) {
+  var err1 = document.getElementById('regErr1');
+  var err2 = document.getElementById('regErr2');
+  if(err1) err1.style.display = 'none';
+  if(err2) err2.style.display = 'none';
+
+  if(step === 2) {
+    if(!document.getElementById('regFirstName').value.trim() || !document.getElementById('regLastName').value.trim()) {
+      if(err1) err1.style.display = 'block';
+      return;
+    }
+  }
+  if(step === 3) {
+    if(!document.getElementById('regEmail').value.trim() || !document.getElementById('regUsername').value.trim() || !document.getElementById('regPasswordField').value || !document.getElementById('regRecAnswer').value.trim() || !document.getElementById('recQuestionVal').value) {
+      if(err2) err2.style.display = 'block';
+      return;
+    }
+    if(document.getElementById('regPasswordField').value !== document.getElementById('regConfirmPasswordField').value) {
+      document.getElementById('passErr').style.display = 'block';
+      return;
+    } else {
+      document.getElementById('passErr').style.display = 'none';
+    }
+  }
+  document.getElementById('regStep1').style.display = step===1 ? 'block' : 'none';
+  document.getElementById('regStep2').style.display = step===2 ? 'block' : 'none';
+  document.getElementById('regStep3').style.display = step===3 ? 'block' : 'none';
+}
+
+// The live "username taken" check used to POST to /api/check_username, a
+// route that never existed -- .catch() swallowed the 404, so it never worked.
+// Building that endpoint would be an account-enumeration oracle (spec 4.5),
+// so registration reports duplicates server-side instead.
+// ── CSRF freshness ───────────────────────────────────────────────────────────
+// The token lives in the session and the session lives 15 minutes. A login
+// screen left open longer -- typically right after the inactivity
+// auto-logout -- held a token for a session that no longer existed, so the
+// POST was refused and a user with the right password went to reset it.
+// Fetch a fresh token immediately before every submit from this page.
+function freshCsrf() {
+  return fetch('/api/csrf-token', { credentials: 'same-origin', cache: 'no-store' })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (d) {
+      if (d && d.token) {
+        document.querySelectorAll('input[name="csrf_token"]').forEach(function (i) { i.value = d.token; });
+      }
+    })
+    .catch(function () { /* offline: submit with what we have */ });
+}
+
+// Every field these forms send is a hidden input, so form.submit() -- which
+// skips the submit button and the submit event -- loses nothing.
+function submitFresh(form) {
+  if (!form) return;
+  freshCsrf().then(function () { form.submit(); });
+}
+
+['loginForm', 'regForm'].forEach(function (id) {
+  var f = document.getElementById(id);
+  if (!f || f.dataset.csrfGuard) return;
+  f.dataset.csrfGuard = '1';
+  f.addEventListener('submit', function (e) {
+    if (e.defaultPrevented) return;      // validation elsewhere said no
+    e.preventDefault();
+    submitFresh(f);
+  });
+});
+
+function validateRegForm(e) {
+  return true;
+}
+
+var regPinState = 'new';
+var firstRegPin = '';
+var currentRegPin = '';
+
+function startRegPinSetup() {
+  document.getElementById('pinChoiceSec').style.display = 'none';
+  document.getElementById('pinPadSec').style.display = 'block';
+  regPinState = 'new';
+  firstRegPin = '';
+  currentRegPin = '';
+  updateRegPinUI();
+}
+
+function cancelRegPinSetup() {
+  document.getElementById('pinChoiceSec').style.display = 'block';
+  document.getElementById('pinPadSec').style.display = 'none';
+  document.getElementById('regPinValue').value = '';
+}
+
+function regPinKeyMulti(k) {
+  document.getElementById('regPinErr').style.display = 'none';
+  if(k==='⌫') currentRegPin = currentRegPin.slice(0,-1);
+  else if(currentRegPin.length < 6 && /\d/.test(k)) currentRegPin += k;
+
+  for(var i=0;i<6;i++) {
+      var d = document.getElementById('rpd'+i);
+      if(d) d.classList.toggle('filled', i < currentRegPin.length);
+  }
+  var btn = document.getElementById('regPinNextBtn');
+  if(btn) btn.disabled = (currentRegPin.length < 6);
+}
+
+function handleRegPinNext() {
+  if(regPinState === 'new') {
+    firstRegPin = currentRegPin;
+    currentRegPin = '';
+    regPinState = 'confirm';
+    updateRegPinUI();
+  } else if(regPinState === 'confirm') {
+    if(currentRegPin === firstRegPin) {
+      document.getElementById('regPinValue').value = currentRegPin;
+      submitFresh(document.getElementById('regForm'));
+    } else {
+      document.getElementById('regPinErr').style.display = 'block';
+      currentRegPin = '';
+      updateRegPinUI();
+    }
+  }
+}
+
+function updateRegPinUI() {
+  document.getElementById('regPinTitle').textContent = regPinState === 'new' ? 'Enter Desired PIN' : 'Re-enter to Confirm PIN';
+  for(var i=0;i<6;i++) {
+      var d = document.getElementById('rpd'+i);
+      if(d) d.classList.remove('filled');
+  }
+  var btn = document.getElementById('regPinNextBtn');
+  if(btn) {
+    btn.disabled = true;
+    btn.textContent = regPinState === 'new' ? 'Next' : 'Confirm & Create';
+  }
+}
+
+var googlePin = '';
+function googlePinKey(k){
+  if(k==='⌫') googlePin = googlePin.slice(0,-1);
+  else if(googlePin.length < 6 && /\d/.test(k)) googlePin += k;
+  for(var i=0;i<6;i++) {
+      var d = document.getElementById('gpd'+i);
+      if(d) d.classList.toggle('filled',i<googlePin.length);
+  }
+  var gv = document.getElementById('googlePinValue');
+  if(gv) gv.value = googlePin;
+}
+
+// ── FORGOT PASSWORD API LOGIC ───────────────────
+function resetFpModal() {
+  document.getElementById('fpMethodSelect').style.display = 'block';
+  document.getElementById('fpStep1_SecQ').style.display = 'none';
+  document.getElementById('fpStep1_OTP').style.display = 'none';
+  document.getElementById('fpStepOTP').style.display = 'none';
+  document.getElementById('fpStepNewPass').style.display = 'none';
+  document.getElementById('fpStep2').style.display = 'none';
+  document.getElementById('fpStep3').style.display = 'none';
+  document.getElementById('forgotModal').style.display = 'none';
+
+  // Clear inputs
+  document.getElementById('fpUsernameSecQ').value = '';
+  document.getElementById('fpEmailOTP').value = '';
+  document.getElementById('fpOtpCode').value = '';
+  document.getElementById('fpOtpNewPass').value = '';
+  document.getElementById('fpAnswer').value = '';
+  document.getElementById('fpNewPass').value = '';
+}
+
+function openFpModal() {
+  resetFpModal(); // Ensure it starts fresh every time
+  document.getElementById('forgotModal').style.display = 'flex';
+}
+
+function showFpSecQ() {
+  document.getElementById('fpMethodSelect').style.display = 'none';
+  document.getElementById('fpStep1_SecQ').style.display = 'block';
+}
+function showFpOtp() {
+  document.getElementById('fpMethodSelect').style.display = 'none';
+  document.getElementById('fpStep1_OTP').style.display = 'block';
+}
+function backToFpMethod() {
+  document.getElementById('fpStep1_SecQ').style.display = 'none';
+  document.getElementById('fpStep1_OTP').style.display = 'none';
+  document.getElementById('fpStepOTP').style.display = 'none';
+  document.getElementById('fpStepNewPass').style.display = 'none';
+  document.getElementById('fpStep2').style.display = 'none';
+  document.getElementById('fpMethodSelect').style.display = 'block';
+}
+
+function fpGetQuestion() {
+  var uname = document.getElementById('fpUsernameSecQ').value.trim();
+  var err = document.getElementById('fpErr1_SecQ');
+  if(!uname) return;
+
+  fetch('/api/get_recovery', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({username: uname})
+  }).then(function(r){ return r.json(); }).then(function(data){
+    if(data.ok) {
+      document.getElementById('fpStep1_SecQ').style.display = 'none';
+      document.getElementById('fpUsername').value = uname;
+      document.getElementById('fpQuestionText').textContent = "Q: " + data.question;
+      document.getElementById('fpStep2').style.display = 'block';
+      err.style.display = 'none';
+    } else {
+      err.textContent = data.error;
+      err.style.display = 'block';
+    }
+  });
+}
+
+function fpResetPassword() {
+  var uname = document.getElementById('fpUsername').value.trim();
+  var ans = document.getElementById('fpAnswer').value.trim();
+  var pw = document.getElementById('fpNewPass').value;
+  var err = document.getElementById('fpErr2');
+
+  if(!ans || !pw) return;
+
+  fetch('/api/reset_password', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({username: uname, answer: ans, new_password: pw})
+  }).then(function(r){ return r.json(); }).then(function(data){
+    if(data.ok) {
+      document.getElementById('fpStep2').style.display = 'none';
+      document.getElementById('fpStep3').style.display = 'block';
+      err.style.display = 'none';
+    } else {
+      err.textContent = data.error;
+      err.style.display = 'block';
+    }
+  });
+}
+
+// ── OTP JAVASCRIPT LOGIC ──
+function fpSendOTP(btn) {
+  var identifier = document.getElementById('fpEmailOTP').value.trim();
+  var err = document.getElementById('fpErr1_OTP');
+  if(!identifier) return;
+
+  var oldText = btn.innerHTML;
+  btn.innerHTML = "Sending, please wait!"; btn.disabled = true;
+
+  fetch('/api/send_otp', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({identifier: identifier})
+  }).then(function(r){ return r.json(); }).then(function(data){
+    btn.innerHTML = oldText; btn.disabled = false;
+    if(data.ok) {
+      document.getElementById('fpStep1_OTP').style.display = 'none';
+      // Built from nodes, not innerHTML: the address comes from the server.
+      var fpText = document.getElementById('fpOtpText');
+      fpText.textContent = 'OTP Sent to:';
+      fpText.appendChild(document.createElement('br'));
+      var fpMail = document.createElement('span');
+      fpMail.style.color = 'var(--blue)';
+      fpMail.textContent = data.email;
+      fpText.appendChild(fpMail);
+      document.getElementById('fpStepOTP').style.display = 'block';
+      err.style.display = 'none';
+    } else {
+      err.textContent = data.error; err.style.display = 'block';
+    }
+  }).catch(function(){
+    btn.innerHTML = oldText; btn.disabled = false;
+    err.textContent = "Network error. Please try again."; err.style.display = 'block';
+  });
+}
+
+function fpVerifyOTP() {
+  var code = document.getElementById('fpOtpCode').value.trim();
+  var err = document.getElementById('fpErrOtp');
+  if(!code) return;
+
+  fetch('/api/verify_otp', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({code: code})
+  }).then(function(r){ return r.json(); }).then(function(data){
+    if(data.ok) {
+      document.getElementById('fpStepOTP').style.display = 'none';
+      document.getElementById('fpStepNewPass').style.display = 'block';
+      err.style.display = 'none';
+    } else {
+      err.textContent = data.error; err.style.display = 'block';
+    }
+  });
+}
+
+function fpResetPasswordOTP() {
+  var pw = document.getElementById('fpOtpNewPass').value;
+  var err = document.getElementById('fpErrNewPass');
+  if(!pw) return;
+
+  fetch('/api/reset_password_otp', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({new_password: pw})
+  }).then(function(r){ return r.json(); }).then(function(data){
+    if(data.ok) {
+      document.getElementById('fpStepNewPass').style.display = 'none';
+      document.getElementById('fpStep3').style.display = 'block';
+    } else {
+      err.textContent = data.error; err.style.display = 'block';
+    }
+  });
+}
+
+// ── WALKTHROUGH ───────────────────────────────────────────────────────────────
+var wtSteps=[
+  {icon:'<svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M12 2v20"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>',title:'Track Every Money',desc:'Record income and expenses effortlessly. Know exactly where your money goes every single day.'},
+  {icon:'<svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M12 12h.01"/><path d="M17 12h.01"/><path d="M7 12h.01"/></svg>',title:'All Your Accounts',desc:'GCash, BPI, Maya, Cash — see all your accounts in one unified dashboard. Balances update instantly.'},
+  {icon:'<svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><polyline points="16 3 21 3 21 8"></polyline><line x1="4" y1="20" x2="21" y2="3"></line><polyline points="21 16 21 21 16 21"></polyline><line x1="15" y1="15" x2="21" y2="21"></line><line x1="4" y1="4" x2="9" y2="9"></line></svg>',title:'Seamless Transfers',desc:'Move funds between your accounts with ease. Perfect for stashing cash into savings or withdrawing to an e-wallet.'},
+  {icon:'<svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>',title:'Bills & Obligations',desc:'Keep a clear list of what you owe, what others owe you, and your upcoming bills. Get reminders before due dates.'},
+  {icon:'<svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>',title:'Smart Analytics',desc:'Beautiful visual charts, spending trends, category insights, and savings rate — everything computed for you.'},
+  {icon:'<svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>',title:'Private & Secure',desc:'Your data is safely kept. No tracking, and absolutely no annoying ads.'}
+];
+var wtStep=0;
+function startWalkthrough(){
+  wtStep=0;
+  var wt = document.getElementById('wtOverlay');
+  if(wt) { wt.style.display='flex'; renderWt(); }
+}
+function renderWt(){
+  var s=wtSteps[wtStep];
+  var el=document.getElementById('wtStep');
+  if(!el) return;
+  el.style.opacity='0'; el.style.transform='translateY(12px)';
+  setTimeout(function(){
+    el.innerHTML=`
+      <div style="width:84px;height:84px;border-radius:24px;background:rgba(2,132,199,0.15);color:var(--blue);display:flex;align-items:center;justify-content:center;margin:0 auto 24px;animation:floatAnim 3s ease-in-out infinite;">${s.icon}</div>
+      <div style="font-size:24px;font-weight:700;color:var(--text);margin-bottom:12px;font-family:var(--font);">${s.title}</div>
+      <div style="font-size:14px;color:var(--muted);line-height:1.6;padding:0 8px;">${s.desc}</div>`;
+    el.style.transition='opacity .3s ease, transform .3s ease'; el.style.opacity='1'; el.style.transform='translateY(0)';
+  },100);
+  var wDots = document.getElementById('wtDots');
+  if(wDots) {
+      wDots.innerHTML=wtSteps.map(function(_,i){
+        return `<div style="width:${i===wtStep?'24px':'8px'};height:8px;border-radius:50px;background:${i===wtStep?'var(--blue)':'var(--border)'};transition:all .3s ease"></div>`;
+      }).join('');
+  }
+  var wBtn = document.getElementById('wtBtn');
+  if(wBtn) wBtn.textContent=wtStep===wtSteps.length-1?'Get Started →':'Continue';
+}
+function wtNext(){
+  if(wtStep<wtSteps.length-1){wtStep++;renderWt();}
+  else {
+      var wt = document.getElementById('wtOverlay');
+      if(wt) wt.style.display='none';
+  }
+}
+
+function initWt() {
+    if(!localStorage.getItem('ff-seen-wt')){
+        localStorage.setItem('ff-seen-wt','1');
+        setTimeout(startWalkthrough,600);
+    }
+}
+initWt();
+</script>
+
+<script>
+  // 🚀 FORCE CACHE UPDATE SCRIPT
+  if ('serviceWorker' in navigator) {
+    // 1. Piliting i-check kung may bagong update sa Service Worker
+    navigator.serviceWorker.getRegistrations().then(function(registrations) {
+      for (let registration of registrations) {
+        registration.update();
+      }
+    });
+
+    // 2. I-register ang SW na may cache-buster (timestamp)
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js?v=' + new Date().getTime())
+        .then(registration => {
+          console.log('ServiceWorker active and updated.');
+        });
+    });
+  }
+</script>
+</body>
+</html>

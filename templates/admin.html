@@ -1,0 +1,226 @@
+{% extends "layout.html" %}
+{% block content %}
+{# Owner dashboard. PRIVACY: usernames, times and counts only. Nothing on this
+   page may show a balance, an amount, a note, a category, a bill, debt or
+   goal name, an email address or a display name of any user. #}
+<div class="page-head">
+  <div>
+    <h1>Admin</h1>
+    <p>Who is using LedgrFlow and how well it is running. Usernames and counts only, never anyone's money.</p>
+  </div>
+</div>
+<div class="sticky-top-section">
+  <div class="sec-title mt-0 page-title-sm">Admin</div>
+</div>
+<p class="admin-note admin-intro">Usernames and counts only, never anyone's money. Times are Philippine time.</p>
+
+{# ── PEOPLE ── #}
+<div class="sec-title">People</div>
+<div class="admin-stats">
+  <div class="stat-pill"><div class="val">{{ s.total_users }}</div><div class="lbl">Users</div></div>
+  <div class="stat-pill"><div class="val">{{ s.new_7 }}</div><div class="lbl">New, 7 days</div></div>
+  <div class="stat-pill"><div class="val">{{ s.new_30 }}</div><div class="lbl">New, 30 days</div></div>
+  <div class="stat-pill"><div class="val">{{ s.active_today }}</div><div class="lbl">Active today</div></div>
+  <div class="stat-pill"><div class="val">{{ s.active_7 }}</div><div class="lbl">Active, 7 days</div></div>
+  <div class="stat-pill"><div class="val">{{ s.active_30 }}</div><div class="lbl">Active, 30 days</div></div>
+</div>
+<div class="ff-card">
+  <div class="admin-table-wrap">
+    <table class="admin-table">
+      <thead><tr><th>Username</th><th>Joined</th><th>Last active</th><th class="num">Accounts</th><th class="num">Records</th><th class="num">Bills and debts</th></tr></thead>
+      <tbody>
+      {% for u in s.users %}
+        <tr>
+          <td class="strong">{{ u.username }}</td>
+          <td>{% if u.joined %}{{ u.joined }}{% else %}<span class="admin-note">before tracking</span>{% endif %}</td>
+          <td>{% if u.last_active %}{{ u.last_active }}{% else %}<span class="admin-note">not in the last 30 days</span>{% endif %}</td>
+          <td class="num">{{ u.accounts }}</td>
+          <td class="num">{{ u.records }}</td>
+          <td class="num">{{ u.bills }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{# ── USAGE ── #}
+<div class="sec-title">Usage</div>
+<div class="admin-grid-2">
+  <div class="ff-card">
+    <div class="ff-card-body">
+      <div class="admin-card-title">Records per day <span class="admin-note">last 14 days, by the date on the record</span></div>
+      {% if s.records_14 %}
+      <div class="admin-chart"><canvas id="adminRecordsChart" role="img" aria-label="Records per day for the last 14 days"></canvas></div>
+      {% else %}
+      <p class="admin-note admin-empty">No records in the last 14 days.</p>
+      {% endif %}
+    </div>
+  </div>
+  <div class="ff-card">
+    <div class="admin-card-title padded">Page views <span class="admin-note">last 7 days</span></div>
+    {% if s.page_views %}
+    <div class="admin-table-wrap">
+      <table class="admin-table">
+        <thead><tr><th>Page</th><th class="num">Views</th><th class="num">People</th></tr></thead>
+        <tbody>
+        {% for v in s.page_views %}
+          <tr><td>{{ v.endpoint | page_name }}</td><td class="num">{{ '{:,}'.format(v.views) }}</td><td class="num">{{ v.people }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="admin-note admin-empty padded">No page views yet.</p>
+    {% endif %}
+  </div>
+</div>
+
+{# ── PERFORMANCE ── #}
+<div class="sec-title">Performance</div>
+<div class="admin-stats two">
+  <div class="stat-pill"><div class="val">{% if s.avg_today is not none %}{{ s.avg_today | ms }}{% else %}-{% endif %}</div><div class="lbl">Average today</div></div>
+  <div class="stat-pill"><div class="val">{{ '{:,}'.format(s.requests_today) }}</div><div class="lbl">Requests today</div></div>
+</div>
+<div>
+  <div class="ff-card">
+    <div class="admin-card-title padded">By page <span class="admin-note">last 7 days, slowest average first</span></div>
+    {% if s.perf %}
+    <div class="admin-table-wrap">
+      <table class="admin-table">
+        <thead><tr><th>Page</th><th class="num">Requests</th><th class="num">Average</th><th class="num">95th percentile</th><th class="num">Slowest</th></tr></thead>
+        <tbody>
+        {% for p in s.perf %}
+          <tr><td>{{ p.endpoint | page_name }}</td><td class="num">{{ '{:,}'.format(p.count) }}</td><td class="num">{{ p.avg | ms }}</td><td class="num">{{ p.p95 | ms }}</td><td class="num">{{ p.max | ms }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="admin-note admin-empty padded">No requests recorded yet.</p>
+    {% endif %}
+  </div>
+  <div class="ff-card">
+    <div class="admin-card-title padded">Slowest requests <span class="admin-note">last 24 hours</span></div>
+    {% if s.slowest %}
+    <div class="admin-table-wrap">
+      <table class="admin-table">
+        <thead><tr><th>Time</th><th>Page</th><th>Method</th><th class="num">Status</th><th class="num">Took</th></tr></thead>
+        <tbody>
+        {% for r in s.slowest %}
+          <tr><td>{{ r.ts | ph_clock }}</td><td>{{ r.endpoint | page_name }}</td><td>{{ r.method }}</td><td class="num">{{ r.status }}</td><td class="num">{{ r.ms | ms }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="admin-note admin-empty padded">No requests in the last 24 hours.</p>
+    {% endif %}
+  </div>
+</div>
+
+{# ── ERRORS ── #}
+<div class="sec-title">Errors</div>
+<div class="admin-stats two">
+  <div class="stat-pill"><div class="val{% if s.errors_24h %} text-exp{% endif %}">{{ s.errors_24h }}</div><div class="lbl">Last 24 hours</div></div>
+  <div class="stat-pill"><div class="val{% if s.errors_7d %} text-exp{% endif %}">{{ s.errors_7d }}</div><div class="lbl">Last 7 days</div></div>
+</div>
+<div class="ff-card">
+  <div class="admin-card-title padded">Latest errors <span class="admin-note">kept for 30 days</span></div>
+  {% if s.errors %}
+  <div class="admin-table-wrap">
+    <table class="admin-table">
+      <thead><tr><th>Time</th><th>Page</th><th>Kind</th><th>Where</th></tr></thead>
+      <tbody>
+      {% for e in s.errors %}
+        <tr><td>{{ e.ts | ph_clock }}</td><td>{{ e.endpoint | page_name }}</td><td class="strong">{{ e.kind }}</td><td class="mono">{{ e.location or 'outside the app code' }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="admin-note admin-empty padded">No errors recorded.</p>
+  {% endif %}
+</div>
+
+{# ── SYSTEM ── #}
+<div class="sec-title">System</div>
+<div class="admin-grid-2">
+  <div class="ff-card">
+    <div class="admin-table-wrap">
+      <table class="admin-table">
+        <tbody>
+          <tr><td>Database file</td><td class="num">{{ s.db_size }}</td></tr>
+          <tr><td>Python</td><td class="num">{{ s.python_version }}</td></tr>
+          <tr><td>Flask</td><td class="num">{{ s.flask_version }}</td></tr>
+          <tr><td>Server time (UTC)</td><td class="num">{{ s.utc_now | ph_date }} {{ s.utc_now[11:16] }}</td></tr>
+          <tr><td>Philippine time</td><td class="num">{{ s.utc_now | ph_clock }}</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <div class="ff-card">
+    <div class="admin-table-wrap">
+      <table class="admin-table">
+        <thead><tr><th>Table</th><th class="num">Rows</th></tr></thead>
+        <tbody>
+        {% for name, n in s.tables %}
+          <tr><td class="mono">{{ name }}</td><td class="num">{{ '{:,}'.format(n) }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script type="application/json" id="admin-records">{{ s.records_chart | tojson }}</script>
+{% if s.records_14 %}
+<script src="{{ url_for('static', filename='js/chart.umd.min.js') }}"></script>
+<script>
+// Colours come from the design system's variables, read when drawing, so the
+// chart follows light and dark like the rest of the page.
+window.drawAdminChart = function () {
+  var canvas = document.getElementById('adminRecordsChart');
+  var raw = document.getElementById('admin-records');
+  if (!canvas || !raw) return;
+  if (typeof Chart === 'undefined') { setTimeout(window.drawAdminChart, 50); return; }
+  var data;
+  try { data = JSON.parse(raw.textContent); } catch (e) { return; }
+  var css = getComputedStyle(document.documentElement);
+  var pick = function (name) { return css.getPropertyValue(name).trim(); };
+  if (window.adminRecordsChart instanceof Chart) window.adminRecordsChart.destroy();
+  window.adminRecordsChart = new Chart(canvas, {
+    type: 'bar',
+    data: { labels: data.labels, datasets: [{
+      label: 'Records', data: data.counts, backgroundColor: pick('--blue2'),
+      borderRadius: 4, maxBarThickness: 28 }] },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { grid: { display: false }, border: { color: pick('--border') },
+             ticks: { color: pick('--muted'), maxRotation: 0, autoSkip: true, maxTicksLimit: 7,
+                      font: { family: "'Plus Jakarta Sans',system-ui,sans-serif", size: 11 } } },
+        y: { beginAtZero: true, grid: { color: pick('--border') }, border: { display: false },
+             ticks: { color: pick('--muted'), precision: 0,
+                      font: { family: "'Plus Jakarta Sans',system-ui,sans-serif", size: 11 } } }
+      }
+    }
+  });
+};
+if (!window.__adminChartBound) {
+  window.__adminChartBound = true;
+  document.addEventListener('turbo:load', function () { window.drawAdminChart(); });
+  document.addEventListener('turbo:before-cache', function () {
+    if (window.adminRecordsChart && window.adminRecordsChart.destroy) {
+      window.adminRecordsChart.destroy(); window.adminRecordsChart = null;
+    }
+  });
+  // Redraw when the theme is switched while the page is open.
+  new MutationObserver(function () { window.drawAdminChart(); })
+    .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+}
+window.drawAdminChart();
+</script>
+{% endif %}
+{% endblock %}

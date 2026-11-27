@@ -1,0 +1,489 @@
+{% extends "layout.html" %}
+{% block content %}
+
+{% set total_budgeted = budget_data | sum(attribute='amount') %}
+{% set total_spent = budget_data | sum(attribute='spent') %}
+
+{# ── FREEZE PANE TABS ── #}
+<div class="page-head">
+  <div>
+    <h1>Budgets & Goals</h1>
+    <p>Monthly limits per category, and the goals you are saving for.</p>
+  </div>
+</div>
+<div class="sticky-top-section">
+  <div class="sec-title mt-0 page-title-sm">Budgets & Goals</div>
+  <div class="swipe-tabs" id="mainTabs" style="margin-bottom:8px">
+    <div class="swipe-tab active" id="tab-bud" onclick="switchTab('bud')" style="display:flex; align-items:center; gap:6px; justify-content:center;">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg> Budgets
+    </div>
+    <div class="swipe-tab" id="tab-goal" onclick="switchTab('goal')" style="display:flex; align-items:center; gap:6px; justify-content:center;">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="6"></circle><circle cx="12" cy="12" r="2"></circle></svg> Goals
+    </div>
+  </div>
+</div>
+
+{# ── BUDGETS PANEL ── #}
+<div class="tab-panel active" id="panel-bud">
+  <div style="display:flex; justify-content:flex-end; margin-bottom:12px;">
+      <input type="month" id="budgetMonthPicker" class="ff-input mb-0" value="{{ month }}" style="width:140px; height:36px; padding:0 10px; font-size:13px; font-weight:700;" onchange="window.location.href='/budgets?month=' + this.value">
+  </div>
+  {% if budget_data %}
+  <div class="ff-card mb-3">
+    <div class="ff-card-body" style="padding:6px 16px">
+      {% for b in budget_data %}
+      <div style="padding:8px 0; border-bottom: {{ 'none' if loop.last else '1px solid var(--border)' }};">
+        <div class="d-flex justify-content-between align-items-center">
+          <div style="font-weight:700;font-size:14px">{{ b.category }}</div>
+          <div class="d-flex align-items-center gap-2">
+            <span style="font-size:13px;font-weight:700;color:{{ 'var(--red)' if b.over else 'var(--muted)' }}">
+              {{ current_user.currency }}{{ "{:,.2f}".format(b.spent) }} / {{ current_user.currency }}{{ "{:,.2f}".format(b.amount) }}
+            </span>
+            <button onclick="editBudgetModal('{{ b.category }}', '{{ b.amount }}')" style="background:none;border:none;color:var(--blue);cursor:pointer;padding:4px;touch-action:manipulation;display:flex;">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+            </button>
+            <button onclick="confirmDelete('{{ b.id }}','budget')" style="background:none;border:none;color:var(--red);cursor:pointer;padding:4px;touch-action:manipulation;display:flex;">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+            </button>
+          </div>
+        </div>
+        <div class="budget-bar-wrap mt-1" style="background:var(--border);border-radius:6px;height:8px;overflow:hidden;margin-bottom:4px;">
+          <div class="budget-bar {{ 'over' if b.pct>=100 else 'warn' if b.pct>=80 else 'ok' }}" style="width:{{ b.pct }}%;background:{{ 'var(--red)' if b.over else 'var(--amber)' if b.pct >= 80 else 'var(--blue)' }};height:100%;border-radius:6px;transition:width 0.5s ease"></div>
+        </div>
+
+        {% if b.pct >= 100 %}
+           <div style="font-size:12px; color:var(--red); margin-top:6px; font-weight:700; display:flex; align-items:center; gap:4px;">
+             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg> Over budget for {{ b.category }}
+           </div>
+        {% elif b.pct >= 80 %}
+           <div style="font-size:12px; color:var(--amber); margin-top:6px; font-weight:700; display:flex; align-items:center; gap:4px;">
+             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg> Approaching limit
+           </div>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% else %}
+  <div class="text-center py-3" style="color:var(--muted);font-size:14px">No budgets set for {{ month_label }}.</div>
+  {% endif %}
+</div>
+
+{# ── GOALS PANEL ── #}
+<div class="tab-panel" id="panel-goal">
+  {% for g in goals %}
+  <div class="ff-card mb-3">
+    <div class="ff-card-body" style="padding:16px;">
+      <div class="d-flex justify-content-between align-items-center">
+        <div class="ob-title">{{ g.name }}</div>
+        {% if g.current_amount > g.target_amount %}
+          <span class="pill" style="background:rgba(217,119,6,.1);color:var(--amber);">Surpassed</span>
+        {% elif g.status == 'Achieved' or g.current_amount == g.target_amount %}
+          <span class="pill" style="background:rgba(22,163,74,.1);color:var(--green);">Achieved</span>
+        {% else %}
+          <span class="pill" style="background:rgba(2,132,199,.1);color:var(--blue);">{{ g.status }}</span>
+        {% endif %}
+      </div>
+      {% if g.target_date %}<div style="font-size:12px;color:var(--muted);margin-top:2px">Target: {{ g.target_date | ph_date }}</div>{% endif %}
+
+      <div style="background:var(--border);border-radius:6px;height:8px;overflow:hidden;margin-bottom:8px;margin-top:12px;">
+        <div style="width:{{ [(g.current_amount/g.target_amount*100 if g.target_amount else 0), 100]|min }}%; background:{{ 'var(--amber)' if g.current_amount > g.target_amount else g.color }}; height:100%; border-radius:6px; transition:width 0.5s ease;"></div>
+      </div>
+
+      <div class="d-flex justify-content-between align-items-center">
+        <div style="font-size:13px;font-weight:700;color:{{ 'var(--amber)' if g.current_amount > g.target_amount else g.color }}">
+          {{ current_user.currency }}{{ "{:,.2f}".format(g.current_amount) }} / {{ current_user.currency }}{{ "{:,.2f}".format(g.target_amount) }}
+          &nbsp;<span style="color:var(--muted);font-weight:600">({{ (g.current_amount/g.target_amount*100)|int if g.target_amount else 0 }}%)</span>
+        </div>
+      </div>
+
+      {% if g.status=='Active' %}
+      <div class="mt-3">
+        <a href="{{ url_for('record') }}?type=TRANSFER&category=Transfer&note={{ g.name|urlencode }}&goal_id={{ g.id }}"
+           style="display:block;text-align:center;font-size:12px;padding:10px;border-radius:10px;text-decoration:none;font-weight:700;background:rgba(2,132,199,.1);color:var(--blue);">
+          Add Fund
+        </a>
+      </div>
+      {% endif %}
+
+      <div class="d-flex justify-content-between align-items-center mt-3" style="border-top:1px dashed var(--border); padding-top:12px;">
+        <button onclick="editGoalModal('{{ g.id }}', '{{ g.name|escape }}', '{{ g.target_amount }}', '{{ g.current_amount }}')" style="background:none;border:none;color:var(--blue);font-size:12px;font-weight:700;cursor:pointer;padding:4px 0;font-family:var(--font);display:flex;align-items:center;gap:6px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg> Edit Goal</button>
+        <button onclick="confirmDelete('{{ g.id }}','goal')" style="background:none;border:none;color:var(--red);font-size:12px;font-weight:700;cursor:pointer;padding:4px 0;font-family:var(--font);display:flex;align-items:center;gap:6px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg> Delete Goal</button>
+      </div>
+    </div>
+  </div>
+  {% else %}
+  <div class="text-center py-5" style="color:var(--muted);font-size:14px;font-weight:600;">No active goals. Create one using the + button!</div>
+  {% endfor %}
+</div>
+
+{# ── FLOATING ACTION BUTTON (MULTI-MENU) ── #}
+<div class="fab-container" id="fabContainer">
+  <div class="fab-menu" id="fabMenu">
+    <div class="fab-menu-row" onclick="openCalculator(null); toggleFab();">
+      <span class="fab-label">Calculator</span>
+      <div class="fab-item" style="color:var(--text)">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect><line x1="8" y1="6" x2="16" y2="6"></line><line x1="16" y1="14" x2="16" y2="18"></line><path d="M16 10h.01"></path><path d="M12 10h.01"></path><path d="M8 10h.01"></path><path d="M12 14h.01"></path><path d="M8 14h.01"></path><path d="M12 18h.01"></path><path d="M8 18h.01"></path></svg>
+      </div>
+    </div>
+    <div class="fab-menu-row" onclick="document.getElementById('addGoalModal').style.display='flex'; toggleFab();">
+      <span class="fab-label">New Goal</span>
+      <div class="fab-item" style="color:var(--green)">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="6"></circle><circle cx="12" cy="12" r="2"></circle></svg>
+      </div>
+    </div>
+    <div class="fab-menu-row" onclick="document.getElementById('addBudgetModal').style.display='flex'; toggleFab();">
+      <span class="fab-label">New Budget</span>
+      <div class="fab-item" style="color:var(--blue)">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>
+      </div>
+    </div>
+  </div>
+  <button class="fab-btn" id="fabMainBtn" onclick="toggleFab()">
+    <svg id="fabIcon" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+  </button>
+</div>
+
+{# ── ADD BUDGET MODAL ── #}
+<div id="addBudgetModal" class="onboarding-overlay" style="display:none;z-index:9999">
+  <div class="ff-card" style="margin:20px;padding:24px;width:100%;max-width:360px;position:relative;max-height:90vh;overflow-y:auto">
+    <button onclick="document.getElementById('addBudgetModal').style.display='none'" style="position:absolute;top:10px;right:10px;background:none;border:none;font-size:22px;color:var(--muted);padding:5px;cursor:pointer">✕</button>
+    <h6 style="font-weight:700;margin-bottom:4px">+ Set a Budget</h6>
+    <p style="font-size:12px;color:var(--muted);margin-bottom:14px">Pick a category and monthly limit.</p>
+    <form action="{{ url_for('add_budget') }}" method="POST">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="ff-label">Category</label>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px">
+        {% for c in expense_cats %}
+        <div class="cat-chip bud-chip" onclick="selectBudCat('{{ c.name }}',this)" data-name="{{ c.name }}">{{ c.name }}</div>
+        {% endfor %}
+      </div>
+      <input type="hidden" name="category" id="budCategory" required>
+      <div class="amt-wrap mb-3" style="display:flex; align-items:center; position:relative;">
+        <span class="amt-prefix" style="font-size:16px; left:12px;">{{ current_user.currency }}</span>
+        <input type="text" inputmode="decimal" name="amount" id="budgetAmtInput" class="ff-input amt-input mb-0" style="padding-right:50px; padding-left:28px!important; font-size:14px!important; height:48px;" placeholder="Monthly Limit" oninput="formatCurrencyInput(this)" onblur="calcAmount(this)" required>
+        <button type="button" onclick="openCalculator('budgetAmtInput')" style="position:absolute; right:8px; background:var(--surface2); border:1px solid var(--border); border-radius:10px; width:40px; height:40px; display:flex; align-items:center; justify-content:center; cursor:pointer; color:var(--blue); transition:0.2s;">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect><line x1="8" y1="6" x2="16" y2="6"></line><line x1="16" y1="14" x2="16" y2="18"></line><path d="M16 10h.01"></path><path d="M12 10h.01"></path><path d="M8 10h.01"></path><path d="M12 14h.01"></path><path d="M8 14h.01"></path><path d="M12 18h.01"></path><path d="M8 18h.01"></path></svg>
+        </button>
+      </div>
+      <button type="submit" class="btn-primary">Save Budget</button>
+    </form>
+  </div>
+</div>
+
+{# ── ADD GOAL MODAL ── #}
+<div id="addGoalModal" class="onboarding-overlay" style="display:none;z-index:9999">
+  <div class="ff-card" style="margin:20px;padding:24px;width:100%;max-width:360px;position:relative;max-height:90vh;overflow-y:auto">
+    <button onclick="document.getElementById('addGoalModal').style.display='none'" style="position:absolute;top:10px;right:10px;background:none;border:none;font-size:22px;color:var(--muted);padding:5px;cursor:pointer">✕</button>
+    <h6 style="font-weight:700;margin-bottom:14px">+ New Savings Goal</h6>
+    <form action="{{ url_for('add_goal') }}" method="POST">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="text" name="name" id="goalNameInput" class="ff-input" placeholder="Goal Name (e.g. Emergency Fund)" required>
+      <div class="amt-wrap mb-3" style="display:flex; align-items:center; position:relative;">
+        <span class="amt-prefix" style="font-size:16px">{{ current_user.currency }}</span>
+        <input type="text" inputmode="decimal" name="target_amount" id="goalTargetAmt" class="ff-input mb-0" placeholder="Target Amount" style="padding-right:50px; padding-left:38px!important; font-size:14px!important; height:48px;" oninput="formatCurrencyInput(this)" onblur="calcAmount(this)" required>
+        <button type="button" onclick="openCalculator('goalTargetAmt')" style="position:absolute; right:8px; background:var(--surface2); border:1px solid var(--border); border-radius:10px; width:40px; height:40px; display:flex; align-items:center; justify-content:center; cursor:pointer; color:var(--blue); transition:0.2s;">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect><line x1="8" y1="6" x2="16" y2="6"></line><line x1="16" y1="14" x2="16" y2="18"></line><path d="M16 10h.01"></path><path d="M12 10h.01"></path><path d="M8 10h.01"></path><path d="M12 14h.01"></path><path d="M8 14h.01"></path><path d="M12 18h.01"></path><path d="M8 18h.01"></path></svg>
+        </button>
+      </div>
+      <div class="amt-wrap mb-3" style="display:flex; align-items:center; position:relative;">
+        <span class="amt-prefix" style="font-size:16px">{{ current_user.currency }}</span>
+        <input type="text" inputmode="decimal" name="current_amount" id="goalCurrentAmt" class="ff-input mb-0" placeholder="Starting Amount (Optional)" style="padding-right:50px; padding-left:38px!important; font-size:14px!important; height:48px;" oninput="formatCurrencyInput(this)" onblur="calcAmount(this)">
+        <button type="button" onclick="openCalculator('goalCurrentAmt')" style="position:absolute; right:8px; background:var(--surface2); border:1px solid var(--border); border-radius:10px; width:40px; height:40px; display:flex; align-items:center; justify-content:center; cursor:pointer; color:var(--blue); transition:0.2s;">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect><line x1="8" y1="6" x2="16" y2="6"></line><line x1="16" y1="14" x2="16" y2="18"></line><path d="M16 10h.01"></path><path d="M12 10h.01"></path><path d="M8 10h.01"></path><path d="M12 14h.01"></path><path d="M8 14h.01"></path><path d="M12 18h.01"></path><path d="M8 18h.01"></path></svg>
+        </button>
+      </div>
+      <label style="font-size:12px;font-weight:600;color:var(--muted)">Target Date (optional)</label>
+      <input type="date" name="target_date" class="ff-input mb-3">
+
+      <label style="font-size:12px;font-weight:600;color:var(--muted)">Goal Type</label>
+      <div style="display:flex;gap:8px;margin-bottom:12px">
+        <div class="gt-chip active" onclick="setGType('SAVINGS', this)" style="display:flex;align-items:center;justify-content:center;gap:6px;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"></rect><path d="M12 12h.01"></path><path d="M17 12h.01"></path><path d="M7 12h.01"></path></svg> Savings</div>
+        <div class="gt-chip" onclick="setGType('EXPENSE', this)" style="display:flex;align-items:center;justify-content:center;gap:6px;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"></path><path d="M3 6h18"></path><path d="M16 10a4 4 0 0 1-8 0"></path></svg> Expense</div>
+      </div>
+      <input type="hidden" name="goal_type" id="gTypeVal" value="SAVINGS">
+      <div id="gTypeDesc" style="font-size:12px;color:var(--muted);margin-bottom:16px;line-height:1.4;text-align:center;">For long-term keeping (e.g. Emergency Fund)</div>
+
+      <label style="font-size:12px;font-weight:600;color:var(--muted)">Accent Color</label>
+      <input type="color" name="color" value="#0284c7" style="width:100%;height:44px;border-radius:10px;border:1.5px solid var(--border);cursor:pointer;padding:4px;margin-bottom:16px">
+      <button type="submit" class="btn-primary">Create Goal</button>
+    </form>
+  </div>
+</div>
+
+{# ── EDIT GOAL MODAL ── #}
+<div id="editGoalModal" class="onboarding-overlay" style="display:none;z-index:9999">
+  <div class="ff-card" style="margin:20px;padding:24px;width:100%;max-width:360px;position:relative;">
+    <button onclick="document.getElementById('editGoalModal').style.display='none'" style="position:absolute;top:10px;right:10px;background:none;border:none;font-size:22px;color:var(--muted);padding:5px;cursor:pointer">✕</button>
+    <h6 style="font-weight:700;margin-bottom:14px;display:flex;align-items:center;gap:8px;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg> Edit Goal</h6>
+    <form id="editGoalForm" method="POST">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="ff-label">Goal Name</label>
+      <input type="text" name="name" id="egName" class="ff-input" required>
+      <label class="ff-label">Target Amount</label>
+      <div class="amt-wrap mb-3" style="display:flex; align-items:center; position:relative;">
+        <span class="amt-prefix" style="font-size:16px">{{ current_user.currency }}</span>
+        <input type="text" inputmode="decimal" name="target_amount" id="egTarget" class="ff-input mb-0" placeholder="Target Amount" style="padding-right:50px; padding-left:38px!important; font-size:14px!important; height:48px;" oninput="formatCurrencyInput(this)" onblur="calcAmount(this)" required>
+        <button type="button" onclick="openCalculator('egTarget')" style="position:absolute; right:8px; background:var(--surface2); border:1px solid var(--border); border-radius:10px; width:40px; height:40px; display:flex; align-items:center; justify-content:center; cursor:pointer; color:var(--blue); transition:0.2s;">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect><line x1="8" y1="6" x2="16" y2="6"></line><line x1="16" y1="14" x2="16" y2="18"></line><path d="M16 10h.01"></path><path d="M12 10h.01"></path><path d="M8 10h.01"></path><path d="M12 14h.01"></path><path d="M8 14h.01"></path><path d="M12 18h.01"></path><path d="M8 18h.01"></path></svg>
+        </button>
+      </div>
+      <label class="ff-label">Current / Starting Amount</label>
+      <p style="font-size:11px;color:var(--muted);margin-top:-2px;margin-bottom:8px;line-height:1.3">Set your existing savings here. This will NOT deduct from your App Accounts or show as an expense.</p>
+      <div class="amt-wrap mb-3" style="display:flex; align-items:center; position:relative;">
+        <span class="amt-prefix" style="font-size:16px">{{ current_user.currency }}</span>
+        <input type="text" inputmode="decimal" name="current_amount" id="egCurrent" class="ff-input amt-input mb-0" style="padding-right:50px; padding-left:38px!important; font-size:14px!important; height:48px;" oninput="formatCurrencyInput(this)" onblur="calcAmount(this)" required>
+        <button type="button" onclick="openCalculator('egCurrent')" style="position:absolute; right:8px; background:var(--surface2); border:1px solid var(--border); border-radius:10px; width:40px; height:40px; display:flex; align-items:center; justify-content:center; cursor:pointer; color:var(--blue); transition:0.2s;">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect><line x1="8" y1="6" x2="16" y2="6"></line><line x1="16" y1="14" x2="16" y2="18"></line><path d="M16 10h.01"></path><path d="M12 10h.01"></path><path d="M8 10h.01"></path><path d="M12 14h.01"></path><path d="M8 14h.01"></path><path d="M12 18h.01"></path><path d="M8 18h.01"></path></svg>
+        </button>
+      </div>
+      <button type="submit" class="btn-primary">Save Changes</button>
+    </form>
+  </div>
+</div>
+
+{# ── DELETE CONFIRM ── #}
+<div id="confirmModal" class="onboarding-overlay" style="display:none;z-index:9999">
+  <div class="ff-card" style="margin:20px;padding:24px;width:100%;max-width:300px;text-align:center;box-shadow:var(--sh3);">
+    <div style="margin-bottom:16px;color:var(--red);display:flex;justify-content:center;"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></div>
+    <div style="font-weight:700;font-size:16px;margin-bottom:6px">Delete this?</div>
+    <div style="font-size:13px;color:var(--muted);margin-bottom:18px">This cannot be undone.</div>
+    <div class="d-flex gap-2">
+      <button class="btn-outline" style="flex:1;min-height:46px" onclick="document.getElementById('confirmModal').style.display='none'">Cancel</button>
+      <form id="deleteForm" method="POST" style="flex:1">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" style="width:100%;min-height:46px;border:none;border-radius:var(--ri);background:var(--red);color:#fff;font-weight:700;font-size:14px;cursor:pointer;font-family:var(--font)">Delete</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<div id="calcModal" class="onboarding-overlay" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.85);z-index:10000;align-items:flex-end;justify-content:center;backdrop-filter:blur(3px);">
+  <div style="background:var(--surface);border-radius:24px 24px 0 0;padding:24px;width:100%;max-width:400px;box-shadow:0 -10px 40px rgba(0,0,0,0.2);">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <h6 style="font-weight:700;margin:0;">Calculator</h6>
+      <button type="button" onclick="closeCalculator()" style="background:none;border:none;font-size:24px;color:var(--muted);padding:0;cursor:pointer;">✕</button>
+    </div>
+
+    <div style="background:var(--surface2);border-radius:14px;padding:16px;margin-bottom:16px;border:1.5px solid var(--border);text-align:right;font-size:32px;font-weight:700;overflow-x:auto;white-space:nowrap;min-height:70px;display:flex;align-items:center;justify-content:flex-end;letter-spacing:1px;" id="calcDisplay">0</div>
+
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;">
+      <button type="button" class="calc-btn calc-action" onclick="calcPress('C')">C</button>
+      <button type="button" class="calc-btn calc-action" onclick="calcPress('⌫')">⌫</button>
+      <button type="button" class="calc-btn calc-op" onclick="calcPress('/')">÷</button>
+      <button type="button" class="calc-btn calc-op" onclick="calcPress('*')">×</button>
+
+      <button type="button" class="calc-btn" onclick="calcPress('7')">7</button>
+      <button type="button" class="calc-btn" onclick="calcPress('8')">8</button>
+      <button type="button" class="calc-btn" onclick="calcPress('9')">9</button>
+      <button type="button" class="calc-btn calc-op" onclick="calcPress('-')">−</button>
+
+      <button type="button" class="calc-btn" onclick="calcPress('4')">4</button>
+      <button type="button" class="calc-btn" onclick="calcPress('5')">5</button>
+      <button type="button" class="calc-btn" onclick="calcPress('6')">6</button>
+      <button type="button" class="calc-btn calc-op" onclick="calcPress('+')">+</button>
+
+      <button type="button" class="calc-btn" onclick="calcPress('1')">1</button>
+      <button type="button" class="calc-btn" onclick="calcPress('2')">2</button>
+      <button type="button" class="calc-btn" onclick="calcPress('3')">3</button>
+      <button type="button" class="calc-btn calc-equals" style="grid-row:span 2" onclick="calcEvaluate()">=</button>
+
+      <button type="button" class="calc-btn" style="grid-column:span 2" onclick="calcPress('0')">0</button>
+      <button type="button" class="calc-btn" onclick="calcPress('.')">.</button>
+    </div>
+
+    <button type="button" class="btn-primary mt-3 w-100" onclick="calcDone()" style="min-height:54px;font-size:15px;letter-spacing:1px;">USE AMOUNT</button>
+  </div>
+</div>
+
+<style>
+.calc-btn { background:var(--surface); border:1.5px solid var(--border); border-radius:14px; font-size:24px; font-weight:700; color:var(--text); height:60px; display:flex; align-items:center; justify-content:center; cursor:pointer; touch-action:manipulation; transition:transform 0.1s; font-family:var(--font); box-shadow:0 2px 4px rgba(0,0,0,0.02); }
+.calc-btn:active { transform:scale(0.92); background:var(--surface2); }
+.calc-op { color:var(--blue); background:rgba(2,132,199,0.08); border-color:rgba(2,132,199,0.2); }
+.calc-action { color:var(--red); background:rgba(220,38,38,0.08); border-color:rgba(220,38,38,0.2); }
+.calc-equals { background:var(--blue-solid); color:#fff; border:none; box-shadow:0 4px 12px rgba(2,132,199,0.3); }
+
+.cat-chip{background:var(--surface2);border:1.5px solid var(--border);border-radius:20px;padding:7px 12px;font-size:12px;font-weight:600;color:var(--text);cursor:pointer;transition:all .15s;touch-action:manipulation;white-space:nowrap}
+.cat-chip.active,.bud-chip.active{background:var(--blue-solid);color:#fff;border-color:var(--blue)}
+.gt-chip {flex:1;text-align:center;background:var(--surface2);border:1.5px solid var(--border);border-radius:12px;padding:12px 10px;font-size:13px;font-weight:700;cursor:pointer;transition:all .15s;color:var(--muted);}
+.gt-chip.active {background:var(--blue-solid);color:#fff;border-color:var(--blue);box-shadow:0 2px 8px rgba(2,132,199,.2);}
+/* FAB MULTI-MENU */
+.fab-container { position:fixed; bottom:90px; right:20px; z-index:800; display:flex; flex-direction:column; align-items:flex-end; gap:12px; }
+.fab-menu { display:flex; flex-direction:column; align-items:flex-end; gap:14px; opacity:0; pointer-events:none; transform:translateY(20px); transition:all 0.2s cubic-bezier(0.4, 0, 0.2, 1); }
+.fab-container.open .fab-menu { opacity:1; pointer-events:auto; transform:translateY(0); }
+.fab-menu-row { display:flex; align-items:center; gap:12px; cursor:pointer; }
+.fab-menu-row:active .fab-item { transform:scale(0.9); background:var(--surface2); }
+.fab-label { background:var(--surface); color:var(--text); font-size:13px; font-weight:700; padding:6px 12px; border-radius:8px; box-shadow:0 2px 8px rgba(0,0,0,0.1); border:1px solid var(--border); font-family:var(--font); }
+.fab-item { width:48px; height:48px; border-radius:50%; background:var(--surface); border:1px solid var(--border); box-shadow:0 4px 12px rgba(0,0,0,0.1); display:flex; align-items:center; justify-content:center; transition:transform 0.15s ease, background 0.15s; padding:0; margin:0; }
+.fab-btn { width:56px; height:56px; border-radius:50%; background:var(--blue-solid); color:#fff; border:none; box-shadow:0 6px 16px rgba(2,132,199,0.4); display:flex; align-items:center; justify-content:center; cursor:pointer; transition:transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), background 0.25s; padding:0; margin:0; outline:none; }
+.fab-btn:active { transform:scale(0.92); }
+.fab-container.open .fab-btn { transform:rotate(45deg); background:var(--red); box-shadow:0 6px 16px rgba(220,38,38,0.4); }
+</style>
+
+<script>
+function switchTab(tab){
+  ['bud','goal'].forEach(function(t){
+    var isActive = (t === tab);
+    var tabEl = document.getElementById('tab-'+t);
+    var panelEl = document.getElementById('panel-'+t);
+
+    if (tabEl) tabEl.classList.toggle('active', isActive);
+    if (panelEl) {
+        panelEl.classList.toggle('active', isActive);
+        panelEl.style.display = isActive ? 'block' : 'none';
+    }
+  });
+  history.replaceState(null,'','#tab-'+tab);
+}
+
+function initBudgets() {
+  var hash = location.hash.replace('#tab-','');
+  if(['bud','goal'].includes(hash)) {
+      switchTab(hash);
+  } else {
+      switchTab('bud');
+  }
+}
+
+function editBudgetModal(category, amount) {
+  document.getElementById('addBudgetModal').style.display = 'flex';
+
+  var chip = document.querySelector('.bud-chip[data-name="' + category + '"]');
+  if (chip) {
+      selectBudCat(category, chip);
+  } else {
+      var otherChip = document.querySelector('.bud-chip[data-name="Others"]');
+      if(otherChip) selectBudCat('Others', otherChip);
+  }
+
+  var amtInput = document.getElementById('budgetAmtInput');
+  if (amtInput) {
+      amtInput.value = parseFloat(amount).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  }
+}
+
+// 🚨 TURBO BUG FIX: Direct execution
+initBudgets();
+
+function confirmDelete(id,type){
+  var url = type==='budget' ? `/delete_budget/${id}` : `/delete_goal/${id}`;
+  document.getElementById('deleteForm').action = url;
+  document.getElementById('confirmModal').style.display='flex';
+}
+
+function editGoalModal(id, name, target, current) {
+  document.getElementById('editGoalForm').action = '/edit_goal/' + id;
+  document.getElementById('egName').value = name;
+  var t = parseFloat(target);
+  var c = parseFloat(current);
+  document.getElementById('egTarget').value = t ? t.toLocaleString('en-US') : '';
+  document.getElementById('egCurrent').value = c ? c.toLocaleString('en-US') : '0';
+  document.getElementById('editGoalModal').style.display = 'flex';
+}
+
+function selectBudCat(name,el){
+  document.querySelectorAll('.bud-chip').forEach(function(c){ c.classList.remove('active'); });
+  el.classList.add('active');
+  document.getElementById('budCategory').value=name;
+}
+
+function formatCurrencyInput(el) {
+  var val = el.value.replace(/[^0-9.]/g, '');
+  var parts = val.split('.');
+  parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  el.value = parts.join('.');
+}
+
+var calcVal = '';
+var calcDisplay = document.getElementById('calcDisplay');
+var calcTargetInput = null;
+
+function openCalculator(inputId) {
+  if (!inputId) {
+    calcTargetInput = null;
+    // Hindi na natin i-rereset ang calcVal sa '0' dito
+    var btn = document.querySelector('#calcModal .btn-primary');
+    if(btn) btn.textContent = 'DONE';
+  } else {
+    calcTargetInput = document.getElementById(inputId);
+    // Kukunin lang ang value kung may laman ang input, kung wala, panatilihin ang huling calcVal
+    var inputVal = calcTargetInput.value.replace(/,/g, '');
+    if (inputVal && inputVal !== '0.00') {
+        calcVal = inputVal;
+    }
+    var btn = document.querySelector('#calcModal .btn-primary');
+    if(btn) btn.textContent = 'USE AMOUNT';
+  }
+  updateCalcDisplay();
+  document.getElementById('calcModal').style.display = 'flex';
+}
+
+function closeCalculator() {
+  document.getElementById('calcModal').style.display = 'none';
+}
+
+function calcPress(key) {
+  if (key === 'C') {
+    calcVal = '0';
+  } else if (key === '⌫') {
+    calcVal = calcVal.length > 1 ? calcVal.slice(0, -1) : '0';
+  } else {
+    if (calcVal === '0' && key !== '.') calcVal = key;
+    else calcVal += key;
+  }
+  updateCalcDisplay();
+}
+
+function calcEvaluate() {
+  try {
+    var expr = calcVal.replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-');
+    if (/^[0-9+\-*/.() ]+$/.test(expr)) {
+      var result = Function('return ' + expr)();
+      // 🚨 FIX: I-round off sa 2 decimal places bago ibalik sa string
+      if (!isNaN(result)) calcVal = String(Number(result.toFixed(2)));
+    }
+  } catch(e) {}
+  updateCalcDisplay();
+}
+
+function calcDone() {
+  calcEvaluate();
+  var finalNum = parseFloat(calcVal);
+  if (calcTargetInput && !isNaN(finalNum) && finalNum >= 0) {
+    calcTargetInput.value = finalNum.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    if (calcTargetInput.oninput) calcTargetInput.oninput();
+  }
+  closeCalculator();
+}
+
+function updateCalcDisplay() {
+  var displayStr = calcVal.replace(/\*/g, ' × ').replace(/\//g, ' ÷ ').replace(/-/g, ' − ').replace(/\+/g, ' + ');
+  if(calcDisplay) calcDisplay.innerText = displayStr || '0';
+}
+
+function calcAmount(el) {
+  try {
+    var val = el.value.replace(/,/g, '');
+    if (/^[0-9+\-*/.() ]+$/.test(val)) {
+        var result = Function('return ' + val)();
+        if(!isNaN(result) && result >= 0) {
+            el.value = Number(result).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        }
+    }
+  } catch(e) {}
+}
+
+function toggleFab() {
+  document.getElementById('fabContainer').classList.toggle('open');
+}
+
+function setGType(val, el){
+  document.querySelectorAll('.gt-chip').forEach(function(c){ c.classList.remove('active'); });
+  el.classList.add('active');
+  document.getElementById('gTypeVal').value = val;
+  document.getElementById('gTypeDesc').textContent = val === 'SAVINGS'
+      ? 'For long-term keeping (e.g. Emergency Fund, Investments)'
+      : 'For planned purchases (e.g. Car, Gadgets, Travel)';
+}
+</script>
+{% endblock %}

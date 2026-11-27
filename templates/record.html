@@ -1,0 +1,599 @@
+{% extends "layout.html" %}
+{% block content %}
+{% set p = prefill if prefill else {} %}
+{% set default_type = p.get('type','EXPENSE') %}
+{# Bills' "Pay Card" link: a transfer INTO this account, already chosen. #}
+{% set pay_to = p.get('to_account_id') if default_type == 'TRANSFER' and not p.get('obligation_id') and not p.get('goal_id') else '' %}
+
+<div class="page-head">
+  <div>
+    <h1>Record</h1>
+    <p>Add an expense, income, or a transfer between your accounts.</p>
+  </div>
+</div>
+<div class="sticky-top-section">
+  <div class="sec-title mt-0 page-title-sm">Quick Record</div>
+</div>
+<div class="ff-card">
+  <div class="ff-card-body">
+    <form action="{{ url_for('record') }}" method="POST" id="recordForm">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {# Server-side double-charge guard. The disabled button below is only
+         defence in depth -- it does nothing for the offline outbox replay. #}
+      <input type="hidden" name="_idem" value="{{ idem_token }}">
+
+      {% if p.get('obligation_id') %}
+      <input type="hidden" name="obligation_id" value="{{ p.obligation_id }}">
+      <div style="margin-bottom:12px; padding:12px 16px; border-radius:12px; font-size:13px; font-weight:700; background:rgba(2,132,199,0.1); color:var(--blue);">Pre-filled from Bills. Select account then save.</div>
+      {% elif p.get('goal_id') %}
+      <input type="hidden" name="goal_id" value="{{ p.get('goal_id') }}" id="hiddenGoalId">
+      <div style="margin-bottom:18px; padding:16px; border-radius:16px; font-size:13px; background:var(--surface2); border:1px solid var(--border);">
+          <div style="font-weight:700; font-size:14px; margin-bottom:12px; color:var(--text);">Goal Fund Management</div>
+          <div style="display:flex; background:var(--surface); border-radius:10px; padding:4px; border:1.5px solid var(--border); margin-bottom:12px;">
+              <label id="lblGoalAdd" style="flex:1; text-align:center; padding:8px; font-size:12px; font-weight:700; border-radius:8px; cursor:pointer; color:#fff; background:var(--blue-solid); margin:0;">
+                  <input type="radio" style="display:none" name="goal_action" id="goalActionAdd" value="add" checked onchange="toggleGoalAction()"> Add to Goal
+              </label>
+              <label id="lblGoalWithdraw" style="flex:1; text-align:center; padding:8px; font-size:12px; font-weight:700; border-radius:8px; cursor:pointer; color:var(--muted); background:transparent; margin:0;">
+                  <input type="radio" style="display:none" name="goal_action" id="goalActionWithdraw" value="withdraw" onchange="toggleGoalAction()"> Spend / Withdraw
+              </label>
+          </div>
+          <div id="goalAddHelp" style="font-size:11.5px; color:var(--muted); line-height:1.5;">
+              <strong style="color:var(--blue);">To separate personal and savings:</strong> Select your personal money as "Transfer From" and your savings account as "Transfer To".<br><br><i>*If you don't have a Savings account yet, create one in the Dashboard.</i>
+          </div>
+          <div id="goalWithdrawHelp" style="font-size:11.5px; color:var(--muted); line-height:1.5; display:none;">
+              <strong style="color:var(--red);">How to spend/withdraw:</strong> Transfer funds from your Savings account back to your Personal account here. <br><br><i>*Your goal amount updates automatically when you save.</i>
+          </div>
+      </div>
+      {% elif pay_to %}
+      <div class="record-banner">{% if p.get('to_is_card') %}Paying {{ p.to_account_name }}.{% else %}Transfer to {{ p.to_account_name }}.{% endif %} Choose the account to pay from, then save.</div>
+      {% endif %}
+
+      {% set is_locked = p.get('obligation_id') or p.get('goal_id') or pay_to %}
+      <div style="display:flex; background:var(--surface2); border-radius:12px; padding:4px; border:1.5px solid var(--border); margin-bottom:18px; {% if is_locked %}pointer-events:none; opacity:0.7;{% endif %}">
+        <input type="radio" style="display:none" name="type" id="typeExp" value="EXPENSE" {{ 'checked' if default_type=='EXPENSE' }} onclick="onType()">
+        <label for="typeExp" id="lblExp" style="flex:1; text-align:center; padding:10px; font-size:13px; font-weight:700; border-radius:10px; cursor:pointer; color:var(--muted); transition:all 0.2s; margin:0;">Expense</label>
+
+        <input type="radio" style="display:none" name="type" id="typeInc" value="INCOME" {{ 'checked' if default_type=='INCOME' }} onclick="onType()">
+        <label for="typeInc" id="lblInc" style="flex:1; text-align:center; padding:10px; font-size:13px; font-weight:700; border-radius:10px; cursor:pointer; color:var(--muted); transition:all 0.2s; margin:0;">Income</label>
+
+        <input type="radio" style="display:none" name="type" id="typeTrans" value="TRANSFER" {{ 'checked' if default_type=='TRANSFER' }} onclick="onType()">
+        <label for="typeTrans" id="lblTrans" style="flex:1; text-align:center; padding:10px; font-size:13px; font-weight:700; border-radius:10px; cursor:pointer; color:var(--muted); transition:all 0.2s; margin:0;">Transfer</label>
+      </div>
+
+      <div class="amt-wrap mb-1" style="display:flex; align-items:center; position:relative;">
+        <span class="amt-prefix">{{ current_user.currency }}</span>
+        <input type="text" inputmode="text" name="amount" id="mainAmountInput" class="ff-input amt-input mb-0"
+               style="padding-right: 50px;"
+               placeholder="0.00" onblur="calcAmount(this)"
+               value="{{ '{:,.2f}'.format(p.get('amount','')|float) if p.get('amount') else '' }}"
+               required>
+        <button type="button" onclick="openCalculator()" style="position:absolute; right:8px; background:var(--surface2); border:1px solid var(--border); border-radius:10px; width:40px; height:40px; display:flex; align-items:center; justify-content:center; cursor:pointer; color:var(--blue); transition:0.2s;">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect><line x1="8" y1="6" x2="16" y2="6"></line><line x1="16" y1="14" x2="16" y2="18"></line><path d="M16 10h.01"></path><path d="M12 10h.01"></path><path d="M8 10h.01"></path><path d="M12 14h.01"></path><path d="M8 14h.01"></path><path d="M12 18h.01"></path><path d="M8 18h.01"></path></svg>
+        </button>
+      </div>
+      <div style="font-size:11px;color:var(--muted);margin-bottom:14px;text-align:center;display:flex;align-items:center;justify-content:center;gap:4px;">
+        Tip: Type directly or tap <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect><line x1="8" y1="6" x2="16" y2="6"></line><path d="M16 10h.01"></path><path d="M12 10h.01"></path><path d="M8 10h.01"></path></svg> to open calculator.
+      </div>
+
+      {% if p.get('obligation_id') %}
+      <div id="feeDiv" style="margin-bottom:14px; background:rgba(245,158,11,.1); padding:12px; border-radius:12px; border:1px solid rgba(245,158,11,.3);">
+        <label style="font-size:12px;font-weight:700;color:var(--text);display:block;margin-bottom:4px">Convenience Fee (Optional)</label>
+        <div class="amt-wrap mb-0" style="min-height:40px;">
+          <span class="amt-prefix" style="font-size:14px">{{ current_user.currency }}</span>
+          <input type="text" inputmode="text" name="convenience_fee" class="ff-input amt-input mb-0" style="font-size:16px;min-height:40px;" placeholder="0.00" onblur="calcAmount(this)">
+        </div>
+      </div>
+      {% endif %}
+
+      <div class="field-label" id="lblAccountFrom">Account</div>
+      <input type="hidden" name="account_id" id="selectedAccount" required>
+      <div class="picker-grid" id="accountPicker">
+        {% for a in accounts %}
+        {# A card shows its available credit, never a negative balance. data-card
+           lets the script take it out of "Transfer From": money cannot leave a card. #}
+        {% set card = cards.get(a.id) %}
+        <div class="picker-card" data-val="{{ a.id }}"{% if card %} data-card="1"{% endif %} onclick="pickAccount(this,'{{ a.id }}')">
+          <div class="picker-avatar" style="background:{{ a.color or '#0284c7' }}">{{ a.name[0].upper() }}</div>
+          <div class="picker-label">{{ a.name }}</div>
+          <div class="picker-sub">{{ current_user.currency }}{{ "{:,.2f}".format(card.available if card else a.balance) }}{% if card %} available{% endif %}</div>
+        </div>
+        {% endfor %}
+      </div>
+
+      <div id="transferToDiv" style="display:none; margin-top:16px;">
+        <div class="field-label" style="color:var(--blue);">Transfer To</div>
+        <input type="hidden" name="to_account_id" id="selectedToAccount" value="{{ pay_to }}">
+        <div class="picker-grid" id="toAccountPicker">
+          {% for a in accounts %}
+          {% set card = cards.get(a.id) %}
+          <div class="picker-card{% if pay_to and pay_to == a.id %} selected{% endif %}" data-val="{{ a.id }}" onclick="pickToAccount(this,'{{ a.id }}')">
+            <div class="picker-avatar" style="background:{{ a.color or '#0284c7' }}">{{ a.name[0].upper() }}</div>
+            <div class="picker-label">{{ a.name }}</div>
+            <div class="picker-sub">{% if card %}{% if card.overpaid %}Overpaid {{ current_user.currency }}{{ "{:,.2f}".format(card.overpaid) }}{% else %}Owes {{ current_user.currency }}{{ "{:,.2f}".format(card.owed) }}{% endif %}{% else %}{{ current_user.currency }}{{ "{:,.2f}".format(a.balance) }}{% endif %}</div>
+          </div>
+          {% endfor %}
+        </div>
+        {# What the bank charged (InstaPay, ATM). Inside transferToDiv so it is
+           shown only on the Transfer tab. It is hidden, never disabled: a
+           disabled input is not submitted. Goal transfers have no fee. #}
+        {% if not p.get('goal_id') and not p.get('obligation_id') %}
+        <div class="fee-field">
+          <label class="field-label" for="transferFeeInput">Transfer Fee (Optional)</label>
+          <div class="amt-wrap mb-0">
+            <span class="amt-prefix">{{ current_user.currency }}</span>
+            <input type="text" inputmode="text" name="transfer_fee" id="transferFeeInput" class="ff-input amt-input amt-input-sm mb-0"
+                   placeholder="0.00" autocomplete="off" onblur="calcAmount(this)">
+          </div>
+          <div class="fee-hint">InstaPay, ATM or bank charge. It is taken from the Transfer From account and recorded under Fees &amp; Charges.</div>
+        </div>
+        {% endif %}
+      </div>
+
+      <div id="catWrapper">
+          <div class="field-label" style="margin-top:16px">Category</div>
+          <input type="hidden" name="category" id="selectedCategory" value="{{ p.get('category','') }}" required>
+          <div id="catPickerExp" class="cat-chip-grid">
+            {% for c in expense_cats %}
+            <div class="cat-chip {{ 'active' if c.name==p.get('category') }}"
+                 onclick="pickCat(this,'{{ c.name }}','expense')"
+                 data-name="{{ c.name }}">
+              {{ c.name }}
+            </div>
+            {% endfor %}
+          </div>
+          <div id="catPickerInc" class="cat-chip-grid" style="display:none">
+            {% for c in income_cats %}
+            <div class="cat-chip {{ 'active' if c.name==p.get('category') }}"
+                 onclick="pickCat(this,'{{ c.name }}','income')"
+                 data-name="{{ c.name }}">
+              {{ c.name }}
+            </div>
+            {% endfor %}
+          </div>
+      </div>
+
+      <div id="othersDiv" style="display:none; margin-top:16px;">
+        <input type="text" name="other_category_text" id="otherText" class="ff-input" style="margin-bottom:0;" placeholder="Please Specify Category">
+      </div>
+
+      <div style="margin-top:16px;">
+        <input type="text" name="note" id="noteInput" class="ff-input mb-0" placeholder="Note (Optional)" value="{{ p.get('note','') }}">
+      </div>
+
+      <div id="salaryDiv" style="display:none; margin-top:16px;">
+        <div class="form-sec">
+          <div class="form-sec-title text-inc">+ Additions (Optional)</div>
+          <div id="dynamicAdditions" class="row g-2">
+            <div class="col-6"><input type="text" name="add_name[]" class="ff-input m-0" placeholder="e.g. Overtime"></div>
+            <div class="col-6"><input type="number" step="0.01" name="add_amount[]" class="ff-input m-0" placeholder="{{ current_user.currency }} Amount"></div>
+          </div>
+          <button type="button" class="btn-outline btn-sm mt-2 w-100" onclick="addRow('dynamicAdditions','add')">+ Add Field</button>
+        </div>
+        <div class="form-sec">
+          <div class="form-sec-title text-exp">− Deductions (Optional)</div>
+          <div id="dynamicDeductions" class="row g-2">
+            <div class="col-6"><input type="text" name="ded_name[]" class="ff-input m-0" placeholder="e.g. SSS"></div>
+            <div class="col-6"><input type="number" step="0.01" name="ded_amount[]" class="ff-input m-0" placeholder="{{ current_user.currency }} Amount"></div>
+          </div>
+          <button type="button" class="btn-outline btn-sm mt-2 w-100" onclick="addRow('dynamicDeductions','ded')">+ Add Field</button>
+        </div>
+        <p style="font-size:12px;color:var(--muted)">💡 Breakdown is for analytics only. Enter actual received amount above.</p>
+      </div>
+
+      <button type="submit" class="btn-primary mt-3">SAVE RECORD</button>
+    </form>
+  </div>
+</div>
+
+<div id="errorModal" class="onboarding-overlay" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.85);z-index:9000;align-items:center;justify-content:center;backdrop-filter:blur(4px);">
+  <div class="ff-card" style="margin:20px;padding:24px;width:100%;max-width:300px;border-radius:24px;text-align:center;box-shadow:var(--sh3);">
+    <div style="margin-bottom:16px;color:var(--red);display:flex;justify-content:center;"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg></div>
+    <div style="font-weight:700;font-size:16px;margin-bottom:8px">Transfer Error</div>
+    <div style="font-size:13px;color:var(--muted);margin-bottom:20px" id="errorModalText">Transfer to the same account is not allowed.</div>
+    <button type="button" class="btn-outline" style="width:100%;min-height:48px" onclick="document.getElementById('errorModal').style.display='none'">Dismiss</button>
+  </div>
+</div>
+
+<div id="calcModal" class="onboarding-overlay" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.85);z-index:9000;align-items:flex-end;justify-content:center;backdrop-filter:blur(3px);">
+  <div style="background:var(--surface);border-radius:24px 24px 0 0;padding:24px;width:100%;max-width:400px;box-shadow:0 -10px 40px rgba(0,0,0,0.2);">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <h6 style="font-weight:700;margin:0;">Calculator</h6>
+      <button type="button" onclick="closeCalculator()" style="background:none;border:none;font-size:24px;color:var(--muted);padding:0;cursor:pointer;">✕</button>
+    </div>
+
+    <div style="background:var(--surface2);border-radius:14px;padding:16px;margin-bottom:16px;border:1.5px solid var(--border);text-align:right;font-size:32px;font-weight:700;overflow-x:auto;white-space:nowrap;min-height:70px;display:flex;align-items:center;justify-content:flex-end;letter-spacing:1px;" id="calcDisplay">0</div>
+
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;">
+      <button type="button" class="calc-btn calc-action" onclick="calcPress('C')">C</button>
+      <button type="button" class="calc-btn calc-action" onclick="calcPress('⌫')">⌫</button>
+      <button type="button" class="calc-btn calc-op" onclick="calcPress('/')">÷</button>
+      <button type="button" class="calc-btn calc-op" onclick="calcPress('*')">×</button>
+
+      <button type="button" class="calc-btn" onclick="calcPress('7')">7</button>
+      <button type="button" class="calc-btn" onclick="calcPress('8')">8</button>
+      <button type="button" class="calc-btn" onclick="calcPress('9')">9</button>
+      <button type="button" class="calc-btn calc-op" onclick="calcPress('-')">−</button>
+
+      <button type="button" class="calc-btn" onclick="calcPress('4')">4</button>
+      <button type="button" class="calc-btn" onclick="calcPress('5')">5</button>
+      <button type="button" class="calc-btn" onclick="calcPress('6')">6</button>
+      <button type="button" class="calc-btn calc-op" onclick="calcPress('+')">+</button>
+
+      <button type="button" class="calc-btn" onclick="calcPress('1')">1</button>
+      <button type="button" class="calc-btn" onclick="calcPress('2')">2</button>
+      <button type="button" class="calc-btn" onclick="calcPress('3')">3</button>
+      <button type="button" class="calc-btn calc-equals" style="grid-row:span 2" onclick="calcEvaluate()">=</button>
+
+      <button type="button" class="calc-btn" style="grid-column:span 2" onclick="calcPress('0')">0</button>
+      <button type="button" class="calc-btn" onclick="calcPress('.')">.</button>
+    </div>
+
+    <button type="button" class="btn-primary mt-3 w-100" onclick="calcDone()" style="min-height:54px;font-size:15px;letter-spacing:1px;">USE AMOUNT</button>
+  </div>
+</div>
+
+<style>
+/* BAGO: Calculator Styles */
+.calc-btn { background:var(--surface); border:1.5px solid var(--border); border-radius:14px; font-size:24px; font-weight:700; color:var(--text); height:60px; display:flex; align-items:center; justify-content:center; cursor:pointer; touch-action:manipulation; transition:transform 0.1s; font-family:var(--font); box-shadow:0 2px 4px rgba(0,0,0,0.02); }
+.calc-btn:active { transform:scale(0.92); background:var(--surface2); }
+.calc-op { color:var(--blue); background:rgba(2,132,199,0.08); border-color:rgba(2,132,199,0.2); }
+.calc-action { color:var(--red); background:rgba(220,38,38,0.08); border-color:rgba(220,38,38,0.2); }
+.calc-equals { background:var(--blue-solid); color:#fff; border:none; box-shadow:0 4px 12px rgba(2,132,199,0.3); }
+
+.field-label { font-size:12px; font-weight:700; color:var(--muted); margin-bottom:8px; text-transform:uppercase; letter-spacing:.05em; }
+.picker-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+.picker-card { background:var(--surface2); border:1.5px solid var(--border); border-radius:14px; padding:10px 6px; text-align:center; cursor:pointer; transition:all .15s; touch-action:manipulation; }
+.picker-card:active { transform:scale(.94); }
+.picker-card.selected { border-color:var(--blue); background:rgba(2,132,199,.08); }
+.picker-avatar { width:36px; height:36px; border-radius:9px; margin:0 auto 5px; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:700; font-size:13px; }
+.picker-label { font-size:12px; font-weight:700; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.picker-sub { font-size:11px; color:var(--muted); margin-top:1px; }
+.cat-chip-grid { display:flex; flex-wrap:wrap; gap:7px; }
+.cat-chip { background:var(--surface2); border:1.5px solid var(--border); border-radius:20px; padding:7px 13px; font-size:12px; font-weight:600; color:var(--text); cursor:pointer; transition:all .15s; touch-action:manipulation; white-space:nowrap; }
+.cat-chip:active { transform:scale(.93); }
+.cat-chip.active { background:var(--blue-solid); color:#fff; border-color:var(--blue); }
+.record-sub-input { border-radius:10px; background:var(--surface2); border:1.5px solid var(--border); color:var(--text); font-family:var(--font); }
+</style>
+
+<script>
+var prefilledNote = {{ (p.get('note','') or '')|tojson }};
+
+var salaryTemplate = {{ p.get('salary_template', {}) | tojson | safe }};
+var salaryPopulated = false; // Flag para isang beses lang mag-populate
+
+function populateSalaryFields() {
+    if (salaryPopulated) return;
+
+    var addContainer = document.getElementById('dynamicAdditions');
+    var dedContainer = document.getElementById('dynamicDeductions');
+
+    if (salaryTemplate.additions && Object.keys(salaryTemplate.additions).length > 0) {
+        addContainer.innerHTML = '';
+        for (var key in salaryTemplate.additions) {
+            addRow('dynamicAdditions', 'add', key);
+        }
+    }
+    if (salaryTemplate.deductions && Object.keys(salaryTemplate.deductions).length > 0) {
+        dedContainer.innerHTML = '';
+        for (var key in salaryTemplate.deductions) {
+            addRow('dynamicDeductions', 'ded', key);
+        }
+    }
+    salaryPopulated = true;
+}
+
+var calcVal = '';
+var calcDisplay = document.getElementById('calcDisplay');
+var mainInput = document.getElementById('mainAmountInput');
+
+// Alisin ang padding left na nagpapa-pangit sa input
+if(mainInput) {
+    mainInput.style.paddingLeft = '30px';
+}
+
+function openCalculator() {
+  // 🚨 Kukunin lang ang value mula sa main input kung may laman ito.
+  // Kung wala, hindi natin i-rereset ang calcVal para manatili ang huling computation.
+  var currentInput = mainInput.value.replace(/,/g, '');
+  if (currentInput && currentInput !== '0.00' && currentInput !== '0') {
+      calcVal = currentInput;
+  }
+
+  updateCalcDisplay();
+  document.getElementById('calcModal').style.display = 'flex';
+}
+
+function closeCalculator() {
+  document.getElementById('calcModal').style.display = 'none';
+}
+
+function calcPress(key) {
+  if (key === 'C') calcVal = '0';
+  else if (key === '⌫') calcVal = calcVal.length > 1 ? calcVal.slice(0, -1) : '0';
+  else {
+    if (calcVal === '0' && key !== '.') calcVal = key;
+    else calcVal += key;
+  }
+  updateCalcDisplay();
+}
+
+function calcEvaluate() {
+  try {
+    var expr = calcVal.replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-');
+    if (/^[0-9+\-*/.() ]+$/.test(expr)) {
+      var result = Function('return ' + expr)();
+      // 🚨 FIX: I-round off sa 2 decimal places bago ibalik sa string
+      if (!isNaN(result)) calcVal = String(Number(result.toFixed(2)));
+    }
+  } catch(e) {}
+  updateCalcDisplay();
+}
+
+function calcDone() {
+  calcEvaluate();
+  var finalNum = parseFloat(calcVal);
+  if (!isNaN(finalNum) && finalNum > 0) {
+    mainInput.value = finalNum.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  }
+  closeCalculator();
+}
+
+function updateCalcDisplay() {
+  var displayStr = calcVal.replace(/\*/g, ' × ').replace(/\//g, ' ÷ ').replace(/-/g, ' − ').replace(/\+/g, ' + ');
+  if(calcDisplay) calcDisplay.innerText = displayStr || '0';
+}
+
+function calcAmount(el) {
+  try {
+    var val = el.value.replace(/,/g, '');
+    if (/^[0-9+\-*/.() ]+$/.test(val)) {
+        var result = Function('return ' + val)();
+        if(!isNaN(result) && result > 0) {
+            el.value = Number(result).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        }
+    }
+  } catch(e) {}
+}
+
+function toggleGoalAction() {
+    var isWithdraw = document.getElementById('goalActionWithdraw').checked;
+    var lblAdd = document.getElementById('lblGoalAdd');
+    var lblWithdraw = document.getElementById('lblGoalWithdraw');
+    var goalInput = document.getElementById('hiddenGoalId');
+
+    var typeTransEl = document.getElementById('typeTrans');
+    if (typeTransEl) typeTransEl.checked = true;
+
+    if(isWithdraw) {
+        lblWithdraw.style.background = 'var(--red)';
+        lblWithdraw.style.color = '#fff';
+        lblAdd.style.background = 'transparent';
+        lblAdd.style.color = 'var(--muted)';
+        document.getElementById('goalAddHelp').style.display = 'none';
+        document.getElementById('goalWithdrawHelp').style.display = 'block';
+
+        // goal_id stays enabled. It used to be disabled here -- and a disabled
+        // input is not submitted, so the server never saw goal_id and the
+        // withdraw silently did nothing. That was a workaround from when the
+        // backend ignored goal_action and a withdraw INCREASED the goal.
+        // The backend now handles both directions (spec 3.3).
+    } else {
+        lblAdd.style.background = 'var(--blue-solid)';
+        lblAdd.style.color = '#fff';
+        lblWithdraw.style.background = 'transparent';
+        lblWithdraw.style.color = 'var(--muted)';
+        document.getElementById('goalAddHelp').style.display = 'block';
+        document.getElementById('goalWithdrawHelp').style.display = 'none';
+
+        if(goalInput) goalInput.disabled = false;
+    }
+    onType(true);
+}
+
+function onType(keepCat){
+  var typeIncEl = document.getElementById('typeInc');
+  var typeTransEl = document.getElementById('typeTrans');
+
+  if(!typeIncEl || !typeTransEl) return;
+
+  var isInc = typeIncEl.checked;
+  var isTrans = typeTransEl.checked;
+
+  var lblExp = document.getElementById('lblExp');
+  var lblInc = document.getElementById('lblInc');
+  var lblTrans = document.getElementById('lblTrans');
+
+  lblExp.style.background = 'transparent'; lblExp.style.color = 'var(--muted)'; lblExp.style.boxShadow = 'none';
+  lblInc.style.background = 'transparent'; lblInc.style.color = 'var(--muted)'; lblInc.style.boxShadow = 'none';
+  lblTrans.style.background = 'transparent'; lblTrans.style.color = 'var(--muted)'; lblTrans.style.boxShadow = 'none';
+
+  if(isInc) {
+    lblInc.style.background = 'var(--green)'; lblInc.style.color = '#fff'; lblInc.style.boxShadow = '0 2px 8px rgba(22,163,74,0.3)';
+  } else if (isTrans) {
+    lblTrans.style.background = 'var(--blue-solid)'; lblTrans.style.color = '#fff'; lblTrans.style.boxShadow = '0 2px 8px rgba(2,132,199,0.3)';
+  } else {
+    lblExp.style.background = 'var(--red)'; lblExp.style.color = '#fff'; lblExp.style.boxShadow = '0 2px 8px rgba(220,38,38,0.3)';
+  }
+
+  document.getElementById('catWrapper').style.display = isTrans ? 'none' : 'block';
+  if(!isTrans) {
+      document.getElementById('catPickerExp').style.display = isInc ? 'none' : 'flex';
+      document.getElementById('catPickerInc').style.display = isInc ? 'flex' : 'none';
+  }
+
+  document.getElementById('transferToDiv').style.display = isTrans ? 'block' : 'none';
+
+  // Money cannot leave a credit card, so a card is not offered as the
+  // source of a transfer. The server refuses it as well.
+  document.querySelectorAll('#accountPicker .picker-card[data-card="1"]').forEach(function(t){
+    t.style.display = isTrans ? 'none' : '';
+    if (isTrans && t.classList.contains('selected')) {
+      t.classList.remove('selected');
+      document.getElementById('selectedAccount').value = '';
+    }
+  });
+
+  var isGoalWithdraw = document.getElementById('goalActionWithdraw') && document.getElementById('goalActionWithdraw').checked;
+  if (isGoalWithdraw) {
+      document.getElementById('lblAccountFrom').innerText = 'Withdraw From (Savings)';
+      var tLbl = document.querySelector('#transferToDiv .field-label');
+      if(tLbl) tLbl.innerText = 'Receive To (Personal)';
+  } else {
+      document.getElementById('lblAccountFrom').innerText = isTrans ? 'Transfer From' : 'Account';
+      var tLbl = document.querySelector('#transferToDiv .field-label');
+      if(tLbl) tLbl.innerText = 'Transfer To';
+  }
+
+  var salDiv = document.getElementById('salaryDiv');
+  if(salDiv) {
+      var isSalary = (isInc && document.getElementById('selectedCategory').value==='Salary');
+      salDiv.style.display = isSalary ? 'block' : 'none';
+      if (isSalary) populateSalaryFields();
+  }
+
+  if(!keepCat && !isTrans){
+    document.getElementById('selectedCategory').value = '';
+    document.querySelectorAll('.cat-chip').forEach(function(c){ c.classList.remove('active'); });
+    onCat('');
+  } else if (isTrans) {
+    document.getElementById('selectedCategory').value = 'Transfer';
+  }
+
+  var noteInput = document.getElementById('noteInput');
+  if(isInc && noteInput.value === prefilledNote) noteInput.value = '';
+  else if(!isInc && noteInput.value === '') noteInput.value = prefilledNote;
+}
+
+function pickAccount(el, id){
+  document.querySelectorAll('#accountPicker .picker-card').forEach(function(c){ c.classList.remove('selected'); });
+  el.classList.add('selected');
+  document.getElementById('selectedAccount').value = id;
+}
+
+function pickToAccount(el, id){
+  document.querySelectorAll('#toAccountPicker .picker-card').forEach(function(c){ c.classList.remove('selected'); });
+  el.classList.add('selected');
+  document.getElementById('selectedToAccount').value = id;
+}
+
+function pickCat(el, name, group){
+  document.querySelectorAll('#catPicker'+( group==='expense'?'Exp':'Inc')+' .cat-chip').forEach(function(c){ c.classList.remove('active'); });
+  el.classList.add('active');
+  document.getElementById('selectedCategory').value = name;
+  onCat(name);
+}
+
+function onCat(name){
+  document.getElementById('othersDiv').style.display = name==='Others' ? 'block' : 'none';
+  document.getElementById('otherText').required = name==='Others';
+
+  var salDiv = document.getElementById('salaryDiv');
+  if(salDiv) {
+    var isSalary = (name === 'Salary');
+    salDiv.style.display = isSalary ? 'block' : 'none';
+    if(isSalary) populateSalaryFields();
+  }
+}
+
+// I-update ang addRow function para tumanggap ng pangalan
+function addRow(containerId, type, fieldName = ''){
+  var nn = type==='add'?'add_name[]':'ded_name[]';
+  var na = type==='add'?'add_amount[]':'ded_amount[]';
+  document.getElementById(containerId).insertAdjacentHTML('beforeend',
+    '<div class="col-6 mt-2"><input type="text" name="'+nn+'" value="'+fieldName+'" class="ff-input m-0" placeholder="Name"></div>' +
+    '<div class="col-6 mt-2"><input type="number" step="0.01" name="'+na+'" class="ff-input m-0" placeholder="{{ current_user.currency }} Amount"></div>');
+}
+
+function validateRecordForm(e) {
+  var isTrans = document.getElementById('typeTrans').checked;
+
+  if(!document.getElementById('selectedAccount').value){
+    e.preventDefault();
+    document.getElementById('accountPicker').style.outline = '2px solid var(--red)';
+    document.getElementById('accountPicker').scrollIntoView({behavior:'smooth'});
+    return false;
+  }
+
+  if(isTrans) {
+      if(!document.getElementById('selectedToAccount').value) {
+        e.preventDefault();
+        document.getElementById('toAccountPicker').style.outline = '2px solid var(--red)';
+        document.getElementById('toAccountPicker').scrollIntoView({behavior:'smooth'});
+        return false;
+      }
+      if(document.getElementById('selectedAccount').value === document.getElementById('selectedToAccount').value) {
+        e.preventDefault();
+        document.getElementById('errorModalText').innerText = "Transfer to the same account is not allowed.";
+        document.getElementById('errorModal').style.display = 'flex';
+        return false;
+      }
+  } else {
+      if(!document.getElementById('selectedCategory').value){
+        e.preventDefault();
+        document.getElementById('catPickerExp').style.outline = '2px solid var(--red)';
+        return false;
+      }
+  }
+}
+
+function initRecordForm() {
+  var form = document.getElementById('recordForm');
+  if(form) {
+    form.removeEventListener('submit', validateRecordForm);
+    form.addEventListener('submit', validateRecordForm);
+  }
+
+  var presetType = "{{ default_type }}";
+  var hasGoal = !!document.getElementById('hiddenGoalId');
+
+  var typeTransEl = document.getElementById('typeTrans');
+  var typeIncEl = document.getElementById('typeInc');
+  var typeExpEl = document.getElementById('typeExp');
+
+  if (!typeTransEl || !typeIncEl || !typeExpEl) return;
+
+  // FORCE transfer setting if it's a goal
+  if (hasGoal || presetType === 'TRANSFER') {
+      typeTransEl.checked = true;
+  } else if (presetType === 'INCOME') {
+      typeIncEl.checked = true;
+  } else {
+      typeExpEl.checked = true;
+  }
+
+  var savedCat = {{ (p.get('category',''))|tojson }};
+
+  if (hasGoal) {
+      toggleGoalAction(); // Make sure the goal UI is updated correctly
+  } else {
+      onType(true); // Standard UI update
+  }
+
+  if(savedCat && presetType !== 'TRANSFER' && !hasGoal){
+    document.querySelectorAll('.cat-chip').forEach(function(c){
+      if(c.dataset.name === savedCat){ c.classList.add('active'); onCat(savedCat); }
+    });
+    document.getElementById('selectedCategory').value = savedCat;
+  }
+}
+
+initRecordForm();
+</script>
+
+<script>
+(function () {
+  var form = document.getElementById('recordForm');
+  if (!form || form.dataset.guarded) return;
+  form.dataset.guarded = '1';
+  form.addEventListener('submit', function (e) {
+    // validateRecordForm (registered first) cancels a submit with no account
+    // chosen. Disabling the button then left it dead: after "Pay Card" the
+    // user tapped Save, was told to pick a source, picked one, and could not
+    // save. Only a submit that is really going out locks the button.
+    if (e.defaultPrevented) return;
+    var btn = form.querySelector('button[type="submit"], input[type="submit"]');
+    if (btn) { btn.disabled = true; btn.style.opacity = '0.6'; }
+  });
+})();
+</script>
+{% endblock %}

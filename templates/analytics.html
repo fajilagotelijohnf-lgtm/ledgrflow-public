@@ -1,0 +1,915 @@
+{% extends "layout.html" %}
+{% block content %}
+
+{# ── SECTION TITLE ── #}
+<div class="page-head">
+  <div>
+    <h1>Analytics</h1>
+    <p>Where your money comes from and where it goes.</p>
+  </div>
+</div>
+<div class="sticky-top-section">
+  <div class="sec-title mt-0 page-title-sm">Analytics & Insights</div>
+</div>
+
+{# ── APP DEEP DIVE BUTTONS (MGA PARA BANG OTHER PAGE) ── #}
+<div class="row g-2 mb-3">
+    <div class="col-4">
+        <button type="button" class="insight-tile" onclick="openSavingsModal()">
+            <span class="insight-ico green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"></path><path d="M22 12A10 10 0 0 0 12 2v10z"></path></svg></span>
+            Savings
+        </button>
+    </div>
+    <div class="col-4">
+        <button type="button" class="insight-tile" onclick="openSalaryModal()">
+            <span class="insight-ico blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"></rect><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"></path></svg></span>
+            Salary
+        </button>
+    </div>
+    <div class="col-4">
+        <button type="button" class="insight-tile" onclick="openForecastModal()">
+            <span class="insight-ico purple"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"></polyline><polyline points="17 6 23 6 23 12"></polyline></svg></span>
+            Forecast
+        </button>
+    </div>
+</div>
+
+{# ── STATS ROW (WITH NET FLOW) ── #}
+{# Income, spending and saved are defined once, in app.py (IS_INCOME, IS_SPENDING, IS_SAVINGS). #}
+{% set net_flow = (totals.total_income or 0) - (totals.total_expense or 0) %}
+<div class="row g-2 mb-2">
+  <div class="col-6 col-md-3"><a href="{{ url_for('history') }}?type=INCOME" style="text-decoration:none;"><div class="stat-pill"><div class="val text-inc">{{ current_user.currency }}{{ "{:,.0f}".format((totals.total_income or 0)) }}</div><div class="lbl">Total In</div></div></a></div>
+  <div class="col-6 col-md-3"><a href="{{ url_for('history') }}?type=EXPENSE" style="text-decoration:none;"><div class="stat-pill"><div class="val text-exp">{{ current_user.currency }}{{ "{:,.0f}".format((totals.total_expense or 0)) }}</div><div class="lbl">Total Out</div></div></a></div>
+  <div class="col-6 col-md-3"><div class="stat-pill"><div class="val" style="color:var(--blue)">{{ current_user.currency }}{{ "{:,.0f}".format((totals.total_saved or 0)) }}</div><div class="lbl">Saved</div></div></div>
+  <div class="col-6 col-md-3"><div class="stat-pill"><div class="val" style="color:{{ 'var(--green)' if net_flow >= 0 else 'var(--red)' }}">{{ '+' if net_flow > 0 else '' }}{{ current_user.currency }}{{ "{:,.0f}".format(net_flow) }}</div><div class="lbl">Net Flow</div></div></div>
+</div>
+<div class="stat-note">Savings, transfers and starting balances are not counted as spending or income.</div>
+
+{# ── DYNAMIC TIMEFRAME TABS ── #}
+<div class="swipe-tabs mb-3" style="gap:6px">
+  <div class="swipe-tab" onclick="showAnalyticTab('day', this)">Daily</div>
+  <div class="swipe-tab" onclick="showAnalyticTab('week', this)">Weekly</div>
+  <div class="swipe-tab active" onclick="showAnalyticTab('month', this)">Monthly</div>
+</div>
+
+{# ── 1. TREND GRAPH ── #}
+<div class="ff-card mb-3">
+  <div class="ff-card-body">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <div class="form-sec-title m-0" id="trendTitle" style="flex:1;">
+            <div style="display:flex;align-items:center;gap:6px;">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg> This Month's Trend
+            </div>
+            <span style="font-size:12px;color:var(--muted);font-weight:600;display:block;margin-top:2px;">Excludes Starting Balance for scale</span>
+        </div>
+        <div style="background:var(--surface2); border:1px solid var(--border); border-radius:8px; display:flex; overflow:hidden; cursor:pointer; flex-shrink:0; margin-left:10px;">
+            <div id="btnBar" onclick="setTrendType('bar')" style="padding:6px 10px; background:var(--blue-solid); color:#fff; display:flex; align-items:center; justify-content:center; transition:0.2s;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg></div>
+            <div id="btnLine" onclick="setTrendType('line')" style="padding:6px 10px; color:var(--muted); display:flex; align-items:center; justify-content:center; transition:0.2s;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg></div>
+        </div>
+    </div>
+    <div style="position: relative; height: 220px; width: 100%;">
+        <canvas id="trendChart"></canvas>
+    </div>
+  </div>
+</div>
+
+{# ── 2. EXPENSES BY CATEGORY GRAPH (DYNAMIC) ── #}
+<div class="ff-card mb-3">
+  <div class="ff-card-body">
+    <div class="form-sec-title mb-3" id="catTitle">Expenses by Category</div>
+
+    {# BAGO: Smart Insight Container #}
+    <div id="catInsight" style="display:none; background:rgba(217,119,6,.08); border:1px solid rgba(217,119,6,.15); border-radius:12px; padding:12px; margin-bottom:16px; font-size:12px; line-height:1.5; color:var(--text);"></div>
+
+    <div id="noCatData" style="display:none; text-align:center; padding:30px 0; font-size:13px; color:var(--muted);">No expenses recorded for this period.</div>
+    <div style="position: relative; height: 240px; width: 100%;">
+        <canvas id="catChart"></canvas>
+    </div>
+  </div>
+</div>
+
+
+{# ========================================================================= #}
+{# ── FULL SCREEN APP-PAGE MODALS (PARA BANG OTHER PAGE) ── #}
+
+{# ── SAVINGS INSIGHTS PAGE ── #}
+<div id="savingsModal" data-ph-month="{{ ph_month }}" class="onboarding-overlay page-sheet" style="display:none; position:fixed; inset:0; background:var(--bg); z-index:9000; align-items:flex-start; overflow-y:auto; padding-bottom: 80px;">
+    <div style="width:100%; max-width:600px; margin:0 auto; min-height:100vh; background:var(--bg); padding-bottom:90px;">
+        <div class="page-sheet-head" style="position:sticky; top:0; background:var(--bg); padding:16px 20px; z-index:10; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:16px;">
+            <button onclick="document.getElementById('savingsModal').style.display='none'" style="background:var(--surface2); border:1px solid var(--border); border-radius:12px; width:40px; height:40px; display:flex; align-items:center; justify-content:center; color:var(--text); cursor:pointer; padding:0; margin:0;">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+            </button>
+            <h5 style="margin:0; font-weight:700; font-size:18px; line-height:1;">Savings Insights</h5>
+        </div>
+
+        <div style="padding:20px;">
+            <div class="ff-card mb-4" style="background: linear-gradient(135deg, var(--green), #059669); color:white; border:none; box-shadow:0 8px 24px rgba(16,185,129,0.25);">
+                <div class="ff-card-body" style="text-align:center; padding:30px 20px;">
+                    <div style="font-size:12px; color:rgba(255,255,255,0.9); font-weight:700; text-transform:uppercase; letter-spacing:1px; margin-bottom:8px; display:flex; align-items:center; justify-content:center; gap:6px;">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"></path><path d="M22 12A10 10 0 0 0 12 2v10z"></path></svg> Total Savings Allocated
+                    </div>
+                    <div style="font-size: 36px; font-weight:700;">{{ current_user.currency }} {{ "{:,.2f}".format(tot_savings | default(0)) }}</div>
+                    <div style="font-size: 12px; color:rgba(255,255,255,0.8); margin-top:12px; max-width:280px; margin-left:auto; margin-right:auto; line-height:1.5;">
+                        This is the total amount safely locked away across your goals and active continuous tracking.
+                    </div>
+                </div>
+            </div>
+
+            {# ── NEW: MONTHLY SAVINGS CHART ── #}
+            <div class="ff-card mb-4">
+                <div class="ff-card-body">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <div class="form-sec-title m-0" style="display:flex;align-items:center;gap:6px;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="3" y1="9" x2="21" y2="9"></line><line x1="9" y1="21" x2="9" y2="9"></line></svg> Monthly Contributions</div>
+                    </div>
+                    <div style="font-size:12px; color:var(--muted); margin-bottom:16px;">Historical distribution of savings per month.</div>
+                    <div style="position: relative; height: 180px; width: 100%;">
+                        <canvas id="savingsTrendChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <h6 style="font-weight:700; font-size:14px; margin-bottom:6px; color:var(--text); text-transform:uppercase; letter-spacing:1px;">Where is this from?</h6>
+            <p style="font-size:12px; color:var(--muted); margin-bottom:16px; line-height:1.5;">Breakdown from initial goals, encoded transactions, and distributed amounts from Continuous Bills.</p>
+
+            {% if start_savings | default(0) > 0 %}
+            <div class="ff-card mb-2" style="background:var(--surface2); border:1px solid var(--border); border-radius:16px;">
+                <div class="ff-card-body" style="padding:14px 16px; display:flex; justify-content:space-between; align-items:center; gap:12px;">
+                    <div style="display:flex; align-items:center; gap:12px; flex:1; min-width:0;">
+                        <div style="width:36px; height:36px; border-radius:10px; background:rgba(16,185,129,0.15); color:var(--green); display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+                        </div>
+                        <div style="flex:1; min-width:0; display:flex; flex-direction:column; justify-content:center;">
+                            <div style="font-weight:700; font-size:14px; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Initial Declaration</div>
+                            <div style="font-size:12px; color:var(--muted); margin-top:2px;">Goal starting amounts</div>
+                        </div>
+                    </div>
+                    <div style="font-weight:700; font-size:15px; color:var(--green); flex-shrink:0; text-align:right;">+ {{ current_user.currency }}{{ "{:,.2f}".format(start_savings | default(0)) }}</div>
+                </div>
+            </div>
+            {% endif %}
+
+            {# 🚨 FIX: Ipapakita lang ang Top 5 na pinakabagong transactions #}
+            {% for tx in (tx_savings_list | default([]))[:5] %}
+            <div class="ff-card mb-2" style="background:var(--surface2); border:1px solid var(--border); border-radius:16px;">
+                <div class="ff-card-body" style="padding:14px 16px; display:flex; justify-content:space-between; align-items:center; gap:12px;">
+                    <div style="display:flex; align-items:center; gap:12px; flex:1; min-width:0;">
+                        <div style="width:36px; height:36px; border-radius:10px; background:rgba(2,132,199,0.15); color:var(--blue); display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"></rect><path d="M12 12h.01"></path><path d="M17 12h.01"></path><path d="M7 12h.01"></path></svg>
+                        </div>
+                        <div style="flex:1; min-width:0; display:flex; flex-direction:column; justify-content:center;">
+                            <div style="font-weight:700; font-size:14px; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ tx.note }}</div>
+                            <div style="font-size:12px; color:var(--muted); margin-top:2px;">Tracked Contribution</div>
+                            {% if tx.start_date %}<div style="color:var(--blue); font-weight:700; font-size:11px; margin-top:2px;">{{ tx.start_date | ph_date }}</div>{% endif %}
+                        </div>
+                    </div>
+                    <div style="display:flex; flex-direction:column; align-items:flex-end;">
+                        <div style="font-weight:700; font-size:15px; color:var(--green); flex-shrink:0; text-align:right;">+ {{ current_user.currency }}{{ "{:,.2f}".format(tx.total) }}</div>
+                        {% if tx.is_tx %}
+                        <button type="button" onclick="confirmDelTx('{{ tx.tx_id }}')" style="background:none; border:none; color:var(--red); font-size:12px; font-weight:700; cursor:pointer; padding:2px; margin-top:4px;">Delete</button>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+            {% else %}
+                {% if start_savings | default(0) == 0 %}
+                <div style="text-align:center; padding:20px; font-size:13px; color:var(--muted); background:var(--surface2); border-radius:14px;">No savings recorded yet. Add funds to your Savings Goals!</div>
+                {% endif %}
+            {% endfor %}
+
+            {# 🚨 FIX: Lalabas ito agad basta may records #}
+            {% if (tx_savings_list | default([])) | length > 0 %}
+            <button onclick="document.getElementById('savingsHistoryModal').style.display='flex'" style="width:100%; margin-top:10px; padding:14px; border-radius:12px; border:1px solid var(--border); background:var(--surface2); color:var(--text); font-weight:700; font-size:13px; text-transform:uppercase; letter-spacing:0.5px; cursor:pointer;">See All History</button>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+{# ── NEW: SAVINGS FULL HISTORY MODAL WITH FILTER ── #}
+<div id="savingsHistoryModal" class="onboarding-overlay page-sheet" style="display:none; position:fixed; inset:0; background:var(--bg); z-index:9100; align-items:flex-start; overflow-y:auto; padding-bottom: 80px;">
+    <div style="width:100%; max-width:600px; margin:0 auto; min-height:100vh; background:var(--bg); padding-bottom:90px;">
+        <div class="page-sheet-head" style="position:sticky; top:0; background:var(--bg); padding:16px 20px; z-index:10; border-bottom:1px solid var(--border); display:flex; flex-direction:column; gap:16px;">
+            <div style="display:flex; align-items:center; gap:16px;">
+                <button onclick="document.getElementById('savingsHistoryModal').style.display='none'" style="background:var(--surface2); border:1px solid var(--border); border-radius:12px; width:40px; height:40px; display:flex; align-items:center; justify-content:center; color:var(--text); cursor:pointer; padding:0; margin:0;">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+                </button>
+                <h5 style="margin:0; font-weight:700; font-size:18px; line-height:1;">All Savings History</h5>
+            </div>
+            <input type="text" id="searchSavings" onkeyup="filterSavingsHistory()" placeholder="Search goal or contribution" class="ff-input" style="height:44px; padding:0 14px; border-radius:10px; border:1.5px solid var(--border); background:var(--surface2); width:100%; font-size:14px; font-weight:600; color:var(--text);">
+        </div>
+        <div style="padding:20px;" id="savingsHistoryList">
+            {# 🚨 LIMIT HANGGANG 5 RECENT TRANSACTIONS LANG #}
+            {% set limited_txs = tx_savings_list[:5] if tx_savings_list else [] %}
+            {% for tx in limited_txs %}
+            <div class="ff-card mb-2" style="background:var(--surface2); border:1px solid var(--border); border-radius:16px;">
+                <div class="ff-card-body" style="padding:14px 16px; display:flex; justify-content:space-between; align-items:center; gap:12px;">
+                    <div style="display:flex; align-items:center; gap:12px; flex:1; min-width:0;">
+                        <div style="width:36px; height:36px; border-radius:10px; background:rgba(2,132,199,0.15); color:var(--blue); display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"></rect><path d="M12 12h.01"></path><path d="M17 12h.01"></path><path d="M7 12h.01"></path></svg>
+                        </div>
+                        <div style="flex:1; min-width:0; display:flex; flex-direction:column; justify-content:center;">
+                            <div style="font-weight:700; font-size:14px; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ tx.note }}</div>
+                            <div style="font-size:12px; color:var(--muted); margin-top:2px;">Tracked Contribution</div>
+                            {% if tx.start_date %}<div style="color:var(--blue); font-weight:700; font-size:11px; margin-top:2px;">SINCE {{ tx.start_date | ph_date }}</div>{% endif %}
+                        </div>
+                    </div>
+                    <div style="font-weight:700; font-size:15px; color:var(--green); flex-shrink:0; text-align:right;">+ {{ current_user.currency }}{{ "{:,.2f}".format(tx.total) }}</div>
+                </div>
+            </div>
+            {% else %}
+                {% if start_savings | default(0) == 0 %}
+                <div style="text-align:center; padding:20px; font-size:13px; color:var(--muted); background:var(--surface2); border-radius:14px;">No savings recorded yet. Add funds to your Savings Goals!</div>
+                {% endif %}
+            {% endfor %}
+        </div>
+    </div>
+</div>
+
+{# ── SAVINGS FULL HISTORY MODAL WITH FILTER ── #}
+<div id="savingsHistoryModal" class="onboarding-overlay page-sheet" style="display:none; position:fixed; inset:0; background:var(--bg); z-index:9100; align-items:flex-start; overflow-y:auto; padding-bottom: 80px;">
+    <div style="width:100%; max-width:600px; margin:0 auto; min-height:100vh; background:var(--bg); padding-bottom:90px;">
+        <div class="page-sheet-head" style="position:sticky; top:0; background:var(--bg); padding:16px 20px; z-index:10; border-bottom:1px solid var(--border); display:flex; flex-direction:column; gap:16px;">
+            <div style="display:flex; align-items:center; gap:16px;">
+                <button onclick="document.getElementById('savingsHistoryModal').style.display='none'" style="background:var(--surface2); border:1px solid var(--border); border-radius:12px; width:40px; height:40px; display:flex; align-items:center; justify-content:center; color:var(--text); cursor:pointer; padding:0; margin:0;">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+                </button>
+                <h5 style="margin:0; font-weight:700; font-size:18px; line-height:1;">All Savings History</h5>
+            </div>
+            <input type="text" id="searchSavings" onkeyup="filterSavingsHistory()" placeholder="Search goal or contribution" class="ff-input" style="height:44px; padding:0 14px; border-radius:10px; border:1.5px solid var(--border); background:var(--surface2); width:100%; font-size:14px; font-weight:600; color:var(--text);">
+        </div>
+        <div style="padding:20px;" id="savingsHistoryList">
+            {% for tx in tx_savings_list | default([]) %}
+            <div class="ff-card mb-2 savings-hist-item" data-name="{{ tx.note | lower }}" style="background:var(--surface2); border:1px solid var(--border); border-radius:16px;">
+                <div class="ff-card-body" style="padding:14px 16px; display:flex; justify-content:space-between; align-items:center; gap:12px;">
+                    <div style="display:flex; align-items:center; gap:12px; flex:1; min-width:0;">
+                        <div style="flex:1; min-width:0; display:flex; flex-direction:column; justify-content:center;">
+                            <div style="font-weight:700; font-size:14px; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ tx.note }}</div>
+                            <div style="font-size:12px; color:var(--muted); margin-top:2px;">Tracked Contribution</div>
+                            {% if tx.start_date %}<div style="color:var(--blue); font-weight:700; font-size:11px; margin-top:2px;">{{ tx.start_date | ph_date }}</div>{% endif %}
+                        </div>
+                    </div>
+                    <div style="display:flex; flex-direction:column; align-items:flex-end;">
+                        <div style="font-weight:700; font-size:15px; color:var(--green); flex-shrink:0; text-align:right;">+ {{ current_user.currency }}{{ "{:,.2f}".format(tx.total) }}</div>
+                        {% if tx.is_tx %}
+                        <button type="button" onclick="confirmDelTx('{{ tx.tx_id }}')" style="background:none; border:none; color:var(--red); font-size:12px; font-weight:700; cursor:pointer; padding:2px; margin-top:4px;">Delete</button>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+            <div id="noSavingsMatch" style="display:none; text-align:center; padding:20px; font-size:13px; color:var(--muted);">No matching history found.</div>
+        </div>
+    </div>
+</div>
+{# ── SALARY BREAKDOWN PAGE ── #}
+<div id="salaryModal" class="onboarding-overlay page-sheet" style="display:none; position:fixed; inset:0; background:var(--bg); z-index:9000; align-items:flex-start; overflow-y:auto; padding-bottom: 80px;">
+    <div style="width:100%; max-width:600px; margin:0 auto; min-height:100vh; background:var(--bg); padding-bottom:90px;">
+        <div class="page-sheet-head" style="position:sticky; top:0; background:var(--bg); padding:16px 20px; z-index:10; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:16px;">
+            <button onclick="document.getElementById('salaryModal').style.display='none'" style="background:var(--surface2); border:1px solid var(--border); border-radius:12px; width:40px; height:40px; display:flex; align-items:center; justify-content:center; color:var(--text); cursor:pointer; padding:0; margin:0;">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+            </button>
+            <h5 style="margin:0; font-weight:700; font-size:18px; line-height:1;">Salary Breakdown</h5>
+        </div>
+
+        <div style="padding:20px;">
+            {% if salary_records %}
+                <div style="margin-bottom:20px;">
+                    <label style="font-size:12px; font-weight:700; color:var(--muted); margin-bottom:6px; display:block;">Select Payslip Period</label>
+                    <input type="hidden" id="salaryPeriodSelect" value="ALL">
+                    <div onclick="document.getElementById('salarySheetModal').style.display='flex'" style="height:44px; padding:0 14px; border-radius:10px; border:1.5px solid var(--border); background:var(--surface2); display:flex; align-items:center; justify-content:space-between; cursor:pointer;">
+                        <span id="salaryPeriodLabel" style="font-size:14px; font-weight:700; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">All Records Summary</span>
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+                    </div>
+                </div>
+                <h6 style="font-weight:700; font-size:14px; margin-bottom:12px; color:var(--text); text-transform:uppercase; letter-spacing:1px;">Salary Overview</h6>
+                <div class="ff-card mb-2">
+                    <div class="ff-card-body" style="padding:14px 16px; display:flex; justify-content:space-between; align-items:center;">
+                        <div><div style="font-weight:700; font-size:14px;">Gross Additions</div><div style="font-size:12px; color:var(--muted);">Total before deductions</div></div>
+                        <div style="font-weight:700; font-size:15px; color:var(--green);" id="salTotalAdd">+ {{ current_user.currency }}0.00</div>
+                    </div>
+                </div>
+                <div class="ff-card mb-4">
+                    <div class="ff-card-body" style="padding:14px 16px; display:flex; justify-content:space-between; align-items:center;">
+                        <div><div style="font-weight:700; font-size:14px;">Total Deductions</div><div style="font-size:12px; color:var(--muted);">Taxes, contributions, etc.</div></div>
+                        <div style="font-weight:700; font-size:15px; color:var(--red);" id="salTotalDed">− {{ current_user.currency }}0.00</div>
+                    </div>
+                </div>
+
+                <div class="ff-card mb-4" style="background:rgba(22,163,74,0.1); border:1px solid var(--green);">
+                    <div class="ff-card-body" style="padding:16px; text-align:center;">
+                        <div style="font-size:12px; font-weight:700; color:var(--text); margin-bottom:4px;">Total Net Received</div>
+                        <div style="font-size:24px; font-weight:700; color:var(--green);" id="salTotalNet">{{ current_user.currency }}0.00</div>
+                    </div>
+                </div>
+
+                <h6 style="font-weight:700; font-size:14px; margin-bottom:12px; color:var(--text); text-transform:uppercase; letter-spacing:1px;">Category Breakdown</h6>
+                <div class="ff-card mb-4">
+                    <div class="ff-card-body" style="padding:16px; max-height: 40vh; overflow-y: auto;" id="salCatBreakdown">
+                        <!-- Dynamic Categories go here -->
+                    </div>
+                </div>
+            {% else %}
+              <div style="text-align:center; padding:30px; font-size:13px; color:var(--muted);">No detailed salary records found.</div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+{# ── NATIVE BOTTOM SHEET PARA SA SALARY FILTER ── #}
+<div id="salarySheetModal" class="onboarding-overlay" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,.6); z-index:10000; align-items:flex-end; justify-content:center; backdrop-filter:blur(3px);" onclick="if(event.target===this) this.style.display='none';">
+    <div style="background:var(--surface); width:100%; max-width:500px; border-radius:24px 24px 0 0; padding:24px 20px; box-shadow:0 -10px 40px rgba(0,0,0,0.1); max-height:75vh; display:flex; flex-direction:column;">
+        <div style="width:40px; height:5px; border-radius:5px; background:var(--border); margin:0 auto 20px; flex-shrink:0;"></div>
+        <h6 style="font-weight:700; margin-bottom:16px; text-align:center; font-size:16px; flex-shrink:0;">Select Payslip Period</h6>
+
+        <!-- Dito ginawang flexible at scrollable kapag dumami ang payslip -->
+        <div style="display:flex; flex-direction:column; gap:10px; overflow-y:auto; padding-bottom:20px; flex:1;">
+            <div class="sheet-opt active" onclick="applySalaryFilter('ALL', 'All Records Summary', this)" style="padding:16px; border-radius:14px; background:var(--blue-solid); font-weight:700; font-size:15px; color:#fff; text-align:center; cursor:pointer;">All Records Summary</div>
+            {% for s in salary_records %}
+            <div class="sheet-opt" onclick="applySalaryFilter('{{ s.date }}', 'Payslip • {{ s.date_display }}', this)" style="padding:16px; border-radius:14px; background:var(--surface2); font-weight:700; font-size:15px; color:var(--text); text-align:center; cursor:pointer;">Payslip • {{ s.date_display }}</div>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+
+{# ── CASHFLOW FORECAST PAGE ── #}
+<div id="forecastModal" class="onboarding-overlay page-sheet" style="display:none; position:fixed; inset:0; background:var(--bg); z-index:9000; align-items:flex-start; overflow-y:auto; padding-bottom: 80px;">
+    <div style="width:100%; max-width:600px; margin:0 auto; min-height:100vh; background:var(--bg); padding-bottom:90px;">
+        <div class="page-sheet-head" style="position:sticky; top:0; background:var(--bg); padding:16px 20px; z-index:10; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:16px;">
+            <button onclick="document.getElementById('forecastModal').style.display='none'" style="background:var(--surface2); border:1px solid var(--border); border-radius:12px; width:40px; height:40px; display:flex; align-items:center; justify-content:center; color:var(--text); cursor:pointer; padding:0; margin:0;">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+            </button>
+            <h5 style="margin:0; font-weight:700; font-size:18px; line-height:1;">Cashflow Forecast</h5>
+        </div>
+
+        <div style="padding:20px;">
+            <!-- 1. PRESENT REALITY -->
+            <h6 style="font-weight:700; font-size:14px; margin-bottom:12px; color:var(--text); text-transform:uppercase; letter-spacing:1px;">1. Present Reality</h6>
+
+            {% set true_balance = (current_cash + active_recv) - (active_debts + fixed_bills_total) %}
+
+            {# 🚨 FIX: Malaking True Cash sa taas, kulay Violet #}
+            <div class="ff-card mb-4" style="background: linear-gradient(135deg, var(--purple), #6d28d9); color:white; border:none; box-shadow:0 8px 24px rgba(124,58,237,0.25);">
+                <div class="ff-card-body" style="padding:16px; text-align:center;">
+                    <div style="font-size:12px; font-weight:700; color:rgba(255,255,255,0.9); margin-bottom:4px;">True Cash After Obligations</div>
+                    <div style="font-size:36px; font-weight:700; color:#fff;">{{ current_user.currency }}{{ "{:,.2f}".format(true_balance) }}</div>
+                    <div style="font-size:12px; color:rgba(255,255,255,0.8); margin-top:8px;">Current Cash ({{ "{:,.0f}".format(current_cash) }}) + Receivables ({{ "{:,.0f}".format(active_recv) }}) - Debts/Bills ({{ "{:,.0f}".format(active_debts + fixed_bills_total) }})</div>
+                </div>
+            </div>
+
+            <div class="ff-card mb-2">
+                <div class="ff-card-body" style="padding:14px 16px; display:flex; justify-content:space-between; align-items:center;">
+                    <div><div style="font-weight:700; font-size:14px;">Current Cash</div><div style="font-size:12px; color:var(--muted);">Available balance</div></div>
+                    <div style="font-weight:700; font-size:15px; color:var(--blue);">{{ current_user.currency }}{{ "{:,.2f}".format(current_cash | default(0)) }}</div>
+                </div>
+            </div>
+            <div class="ff-card mb-2">
+                <div class="ff-card-body" style="padding:14px 16px; display:flex; justify-content:space-between; align-items:center;">
+                    <div><div style="font-weight:700; font-size:14px;">Pending Receivables</div><div style="font-size:12px; color:var(--muted);">People owe you</div></div>
+                    <div style="font-weight:700; font-size:15px; color:var(--green);">+ {{ current_user.currency }}{{ "{:,.2f}".format(active_recv | default(0)) }}</div>
+                </div>
+            </div>
+            <div class="ff-card mb-4">
+                <div class="ff-card-body" style="padding:14px 16px; display:flex; justify-content:space-between; align-items:center;">
+                    <div><div style="font-weight:700; font-size:14px;">Pending Debts & Bills</div><div style="font-size:12px; color:var(--muted);">You owe others</div></div>
+                    <div style="font-weight:700; font-size:15px; color:var(--red);">− {{ current_user.currency }}{{ "{:,.2f}".format(active_debts + fixed_bills_total) }}</div>
+                </div>
+            </div>
+
+            <!-- 2. INCOME TREND -->
+            <h6 style="font-weight:700; font-size:14px; margin-bottom:12px; color:var(--text); text-transform:uppercase; letter-spacing:1px;">2. Income Trend</h6>
+            <div class="ff-card mb-4">
+                <div class="ff-card-body" style="padding:16px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                        <div>
+                            <div style="font-weight:700; font-size:14px;">Average Income</div>
+                            <div style="font-size:12px; color:var(--muted);">Calculated from recent months</div>
+                        </div>
+                        <div style="font-weight:700; font-size:16px; color:var(--green);">{{ current_user.currency }}{{ "{:,.2f}".format(avg_inc | default(0)) }}</div>
+                    </div>
+                    <div style="position: relative; height: 140px; width: 100%;">
+                        <canvas id="forecastIncomeChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3. NEXT 30-DAY FORECAST -->
+            <h6 style="font-weight:700; font-size:14px; margin-bottom:12px; color:var(--text); text-transform:uppercase; letter-spacing:1px;">3. Next 30-Day Forecast</h6>
+
+            {# 🚨 FIX: Pinalit ang position. Projected Future Capacity nasa ilalim na ng Next 30-Day Forecast Title #}
+            <div class="ff-card mb-3" style="background: linear-gradient(135deg, var(--green), #059669); color:white; border:none; box-shadow:0 8px 24px rgba(16,185,129,0.25);">
+                <div class="ff-card-body" style="text-align:center; padding:30px 20px;">
+                    <div style="font-size: 13px; opacity:0.9; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; margin-bottom:8px;">Projected Future Capacity</div>
+                    {% set projected_cap = true_balance + avg_inc - fixed_bills_total %}
+                    <div style="font-size: 36px; font-weight:700">{{ current_user.currency }} {{ "{:,.2f}".format(projected_cap) }}</div>
+                    <div style="font-size: 12px; opacity:0.8; margin-top:12px; line-height:1.5; text-align:left;">
+                        <strong>How it works:</strong> We start with your <span style="color:#fff;">True Cash ({{ current_user.currency }}{{ "{:,.0f}".format(true_balance) }})</span>, add your <span style="color:#d1fae5;">Expected Income ({{ current_user.currency }}{{ "{:,.0f}".format(avg_inc) }})</span>, and subtract your <span style="color:#fecaca;">Fixed Bills ({{ current_user.currency }}{{ "{:,.0f}".format(fixed_bills_total) }})</span> to estimate what's safe to spend next month.
+                    </div>
+                </div>
+            </div>
+
+            <div class="ff-card mb-2">
+                <div class="ff-card-body" style="padding:14px 16px; display:flex; justify-content:space-between; align-items:center;">
+                    <div><div style="font-weight:700; font-size:14px;">True Cash After Obligations</div><div style="font-size:12px; color:var(--muted);">Current Cash + Recv - Debts</div></div>
+                    <div style="font-weight:700; font-size:15px; color:var(--purple);">{{ current_user.currency }}{{ "{:,.2f}".format(true_balance) }}</div>
+                </div>
+            </div>
+
+            <div class="ff-card mb-2">
+                <div class="ff-card-body" style="padding:14px 16px; display:flex; justify-content:space-between; align-items:center;">
+                    <div><div style="font-weight:700; font-size:14px;">Expected Income</div><div style="font-size:12px; color:var(--muted);">From average trend</div></div>
+                    <div style="font-weight:700; font-size:15px; color:var(--green);">+ {{ current_user.currency }}{{ "{:,.2f}".format(avg_inc | default(0)) }}</div>
+                </div>
+            </div>
+
+            <div class="ff-card mb-4">
+                <div class="ff-card-body" style="padding:14px 16px; display:flex; justify-content:space-between; align-items:center;">
+                    <div><div style="font-weight:700; font-size:14px;">Fixed Monthly Bills</div><div style="font-size:12px; color:var(--muted);">Active obligations</div></div>
+                    <div style="font-weight:700; font-size:15px; color:var(--red);">− {{ current_user.currency }}{{ "{:,.2f}".format(fixed_bills_total | default(0)) }}</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{# ── NATIVE DELETE TRANSACTION MODAL ── #}
+<div id="delTxModal" class="onboarding-overlay" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.85);z-index:10000;align-items:center;justify-content:center;backdrop-filter:blur(4px);">
+  <div class="ff-card" style="margin:20px;padding:24px;width:100%;max-width:300px;border-radius:24px;text-align:center;box-shadow:var(--sh3);">
+    <div style="margin-bottom:16px;color:var(--red);display:flex;justify-content:center;"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></div>
+    <div style="font-weight:700;font-size:16px;margin-bottom:8px">Delete Record?</div>
+    <div style="font-size:13px;color:var(--muted);margin-bottom:20px">Your account balance and goals will be restored. This action cannot be undone.</div>
+    <div class="d-flex gap-2">
+      <button class="btn-outline" style="flex:1;min-height:48px" onclick="document.getElementById('delTxModal').style.display='none'">Cancel</button>
+      <form id="realTxDeleteForm" method="POST" style="flex:1">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" style="width:100%;min-height:48px;border:none;border-radius:var(--ri);background:var(--red);color:#fff;font-weight:700;font-size:14px;cursor:pointer;font-family:var(--font)">Delete</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+{# ── JSON DATA PARA SA JAVASCRIPT ── #}
+<script type="application/json" id="data-daily">{{ daily | safe }}</script>
+<script type="application/json" id="data-weekly">{{ weekly | safe }}</script>
+<script type="application/json" id="data-monthly">{{ monthly | safe }}</script>
+<script type="application/json" id="cat-day">{{ c_day | safe }}</script>
+<script type="application/json" id="cat-week">{{ c_week | safe }}</script>
+<script type="application/json" id="cat-month">{{ c_month | safe }}</script>
+<script type="application/json" id="raw-salary-data">{{ salary_records | tojson | safe if salary_records else '[]' }}</script>
+<script type="application/json" id="raw-savings-data">{{ chart_savings_data | safe if chart_savings_data else '[]' }}</script>
+
+<script src="{{ url_for('static', filename='js/chart.umd.min.js') }}"></script>
+<script>
+var parsedData = {};
+var rawSalaryRecords = [];
+var rawChartData = [];
+
+var dark = document.documentElement.getAttribute('data-theme')==='dark';
+var tc   = dark ? '#94a3b8' : '#64748b';
+var gc   = dark ? 'rgba(255,255,255,.06)' : 'rgba(0,0,0,.05)';
+var colors = ['#0284c7','#16a34a','#dc2626','#d97706','#7c3aed','#db2777','#0891b2','#65a30d','#9333ea','#f59e0b'];
+
+function applySalaryFilter(val, label, el) {
+    document.getElementById('salaryPeriodSelect').value = val;
+    document.getElementById('salaryPeriodLabel').innerText = label;
+
+    document.querySelectorAll('#salarySheetModal .sheet-opt').forEach(function(opt){
+        opt.classList.remove('active');
+        opt.style.background = 'var(--surface2)';
+        opt.style.color = 'var(--text)';
+    });
+
+    el.classList.add('active');
+    el.style.background = 'var(--blue-solid)';
+    el.style.color = '#fff';
+
+    document.getElementById('salarySheetModal').style.display = 'none';
+    filterSalaryView(val);
+}
+
+function filterSavingsHistory() {
+    var search = document.getElementById('searchSavings').value.toLowerCase();
+    var items = document.querySelectorAll('.savings-hist-item');
+    var found = 0;
+    items.forEach(function(el) {
+        if(el.getAttribute('data-name').includes(search)) {
+            el.style.display = 'flex';
+            found++;
+        } else {
+            el.style.display = 'none';
+        }
+    });
+    document.getElementById('noSavingsMatch').style.display = (found === 0) ? 'block' : 'none';
+}
+
+function filterSalaryView(dateVal) {
+    var totalAdd = 0;
+    var totalDed = 0;
+    var totalNet = 0;
+    var catMap = {};
+
+    rawSalaryRecords.forEach(function(s) {
+        if (dateVal === 'ALL' || s.date === dateVal || s.date.includes(dateVal)) {
+            totalNet += (s.amount || 0);
+            if (s.breakdown && s.breakdown.additions) {
+                Object.keys(s.breakdown.additions).forEach(function(k) {
+                    var amt = s.breakdown.additions[k];
+                    totalAdd += amt;
+                    if(!catMap[k]) catMap[k] = {type: 'add', amount: 0};
+                    catMap[k].amount += amt;
+                });
+            }
+            if (s.breakdown && s.breakdown.deductions) {
+                Object.keys(s.breakdown.deductions).forEach(function(k) {
+                    var amt = s.breakdown.deductions[k];
+                    totalDed += amt;
+                    if(!catMap[k]) catMap[k] = {type: 'ded', amount: 0};
+                    catMap[k].amount += amt;
+                });
+            }
+        }
+    });
+
+    var formatOptions = {minimumFractionDigits: 2, maximumFractionDigits: 2};
+    var elemAdd = document.getElementById('salTotalAdd');
+    var elemDed = document.getElementById('salTotalDed');
+    var elemNet = document.getElementById('salTotalNet');
+
+    if(elemAdd) elemAdd.innerText = '+ {{ current_user.currency }}' + totalAdd.toLocaleString('en-US', formatOptions);
+    if(elemDed) elemDed.innerText = '− {{ current_user.currency }}' + totalDed.toLocaleString('en-US', formatOptions);
+    if(elemNet) elemNet.innerText = '{{ current_user.currency }}' + totalNet.toLocaleString('en-US', formatOptions);
+
+    var breakdownHtml = '';
+    var cats = Object.keys(catMap).sort();
+
+    if(cats.length === 0) {
+        breakdownHtml = '<div style="text-align:center; font-size:12px; color:var(--muted); padding: 12px 0;">No categories encoded for this period.</div>';
+    } else {
+        var addHtml = '';
+        var dedHtml = '';
+        cats.forEach(function(c) {
+            var isAdd = catMap[c].type === 'add';
+            var color = isAdd ? 'var(--green)' : 'var(--red)';
+            var sign = isAdd ? '+' : '−';
+            var rowStr = `
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; padding:12px 0; border-bottom: 1px solid var(--border); gap: 12px;">
+                    <span style="font-size:13px; font-weight:600; color:var(--text); word-break: break-word; flex:1;">${c}</span>
+                    <span style="font-size:13px; font-weight:700; color:${color}; flex-shrink:0;">${sign} {{ current_user.currency }}${catMap[c].amount.toLocaleString('en-US', formatOptions)}</span>
+                </div>
+            `;
+            if(isAdd) addHtml += rowStr;
+            else dedHtml += rowStr;
+        });
+
+        if(addHtml) breakdownHtml += '<div style="font-size:12px; font-weight:700; color:var(--green); text-transform:uppercase; margin-bottom:4px; margin-top:8px;">Additions</div>' + addHtml;
+        if(dedHtml) breakdownHtml += '<div style="font-size:12px; font-weight:700; color:var(--red); text-transform:uppercase; margin-bottom:4px; margin-top:16px;">Deductions</div>' + dedHtml;
+    }
+    var breakdownContainer = document.getElementById('salCatBreakdown');
+    if(breakdownContainer) breakdownContainer.innerHTML = breakdownHtml;
+}
+
+// 🚨 THE ULTIMATE TURBO BUG FIX: Force recreate the canvas element entirely
+function getFreshCanvas(id) {
+    var oldC = document.getElementById(id);
+    if (!oldC) return null;
+    var parent = oldC.parentElement;
+    oldC.remove();
+    var newC = document.createElement('canvas');
+    newC.id = id;
+    parent.appendChild(newC);
+    return newC;
+}
+
+function initCharts() {
+    // 🚨 Inilipat dito ang defaults para sure na fully downloaded na ang Chart.js bago basahin!
+    Chart.defaults.font.family = "'Plus Jakarta Sans',system-ui,sans-serif";
+    Chart.defaults.color = tc;
+
+    if (window.trendChart instanceof Chart) { window.trendChart.destroy(); }
+    if (window.catChart instanceof Chart) { window.catChart.destroy(); }
+    if (window.savingsTrendChart instanceof Chart) { window.savingsTrendChart.destroy(); }
+    if (window.forecastIncChart instanceof Chart) { window.forecastIncChart.destroy(); }
+
+    var trendCtx = getFreshCanvas('trendChart');
+    var catCtx = getFreshCanvas('catChart');
+    var savingsCtx = getFreshCanvas('savingsTrendChart');
+    var forecastIncCtx = getFreshCanvas('forecastIncomeChart');
+
+    // 1. TREND CHART
+    if(trendCtx) {
+        window.trendChart = new Chart(trendCtx, {
+          type: 'bar',
+          data: { labels: [], datasets: [
+              {label: 'Income', data: [], borderColor: '#10b981', backgroundColor: '#10b981', borderWidth: 2, fill: true, tension: 0.4, pointRadius: 4, pointHoverRadius: 6, pointHitRadius: 15, borderRadius: 4},
+              {label: 'Expenses', data: [], borderColor: '#ef4444', backgroundColor: '#ef4444', borderWidth: 2, fill: true, tension: 0.4, pointRadius: 4, pointHoverRadius: 6, pointHitRadius: 15, borderRadius: 4}
+          ]},
+          options: {
+            responsive: true, maintainAspectRatio: false,
+            plugins: {
+                legend: { position: 'bottom' },
+                tooltip: { callbacks: { label: function(ctx) { return ' ' + ctx.dataset.label + ': {{ current_user.currency }}' + ctx.parsed.y.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}); } } }
+            },
+            scales: {
+                x: { grid: { color: gc } },
+                y: { grid: { color: gc }, ticks: { callback: function(v) { return '{{ current_user.currency }}' + (v >= 1000 ? (v/1000).toFixed(0) + 'k' : v); } } }
+            }
+          }
+        });
+    }
+
+    // 2. CATEGORY CHART
+    if(catCtx) {
+        window.catChart = new Chart(catCtx, {
+          type: 'doughnut',
+          data: { labels: [], datasets: [{data: [], backgroundColor: colors, borderWidth:2, borderColor:dark?'#1e293b':'#fff'}] },
+          options: {
+            responsive: true, maintainAspectRatio: false, cutout: '70%',
+            layout: { padding: { right: 5, left: 5, bottom: 10 } },
+            plugins: {
+                legend: { position: 'right', labels: { padding: 12, boxWidth: 12, font: {size: 11} } },
+                tooltip: {
+                    callbacks: {
+                        label: function(ctx) {
+                            var total = ctx.dataset.data.reduce((a,b) => a+b, 0);
+                            var pct = Math.round((ctx.parsed / total) * 100) + "%";
+                            return ' ' + pct;
+                        }
+                    }
+                }
+            }
+          },
+          plugins: [{
+              id: 'centerText',
+              beforeDraw: function(chart) {
+                  if (chart.getDatasetMeta(0).data.length === 0) return;
+                  var ctx = chart.ctx;
+                  var meta = chart.getDatasetMeta(0);
+                  var centerX = meta.data[0].x;
+                  var centerY = meta.data[0].y;
+                  var data = chart.config.data.datasets[0].data;
+
+                  var maxVal = Math.max(...data);
+                  var maxIdx = data.indexOf(maxVal);
+                  var maxLabelRaw = chart.config.data.labels[maxIdx] || '';
+                  var maxLabelName = maxLabelRaw.split(':')[0]; // Kukunin lang ang category name, aalisin ang amount sa loob ng chart
+                  var total = data.reduce((a,b) => a+b, 0);
+                  var pct = Math.round((maxVal/total)*100) + "%";
+
+                  ctx.save();
+                  ctx.textAlign = 'center';
+                  ctx.textBaseline = 'middle';
+                  ctx.font = "800 22px 'Plus Jakarta Sans', sans-serif";
+                  ctx.fillStyle = dark ? "#fff" : "#0f172a";
+                  ctx.fillText(pct, centerX, centerY - 10);
+                  ctx.font = "600 11px 'Plus Jakarta Sans', sans-serif";
+                  ctx.fillStyle = dark ? "#94a3b8" : "#64748b";
+                  var shortLabel = maxLabelName.length > 18 ? maxLabelName.substring(0,16) + '..' : maxLabelName;
+                  ctx.fillText(shortLabel, centerX, centerY + 14);
+                  ctx.restore();
+              }
+          }]
+        });
+    }
+
+    // 3. SAVINGS CHART (RESTORED LOGIC PARA MAKITA ANG SPREAD NG INSTALLMENTS)
+    var rawChartData = {{ tx_savings_list | tojson | safe if tx_savings_list else '[]' }};
+    var monthlySavingsMap = {};
+
+    rawChartData.forEach(function(item) {
+        var total = parseFloat(item.total) || 0;
+        var monthlyDue = parseFloat(item.monthly_due) || total;
+        if (total <= 0) return;
+
+        var dStr = item.start_date ? String(item.start_date).split('T')[0] : "";
+        var startDate = dStr ? new Date(dStr + 'T12:00:00') : new Date();
+
+        var startY = startDate.getFullYear();
+        var startM = startDate.getMonth();
+
+        var monthsPaid = Math.floor(total / monthlyDue);
+        if (monthsPaid < 1) monthsPaid = 1;
+
+        for(var i=0; i<monthsPaid; i++) {
+            var yyyy = startY + Math.floor((startM + i) / 12);
+            var mm = String(((startM + i) % 12) + 1).padStart(2, '0');
+            var periodKey = yyyy + "-" + mm;
+
+            if(!monthlySavingsMap[periodKey]) monthlySavingsMap[periodKey] = 0;
+
+            var remaining = total - (i * monthlyDue);
+            var toAdd = remaining >= monthlyDue ? monthlyDue : remaining;
+            monthlySavingsMap[periodKey] += toAdd;
+        }
+    });
+
+    var chartLabels = [];
+    // The last twelve months, ending at the current PHILIPPINE month, which
+    // the server supplies. This used to start from the device clock, so a
+    // phone in another timezone drew a different window at a month end.
+    var phMonth = (document.getElementById('savingsModal') || {}).dataset || {};
+    var phParts = String(phMonth.phMonth || '').split('-');
+    var endY = parseInt(phParts[0], 10), endM = parseInt(phParts[1], 10);
+    var MONTH_NAMES = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    var chartLabelText = [];
+    for(var i=11; i>=0; i--) {
+        var idx = (endY * 12 + (endM - 1)) - i;
+        var y = Math.floor(idx / 12), mIdx = idx % 12;
+        chartLabels.push(y + "-" + String(mIdx + 1).padStart(2, '0'));
+        chartLabelText.push(MONTH_NAMES[mIdx] + ' ' + y);
+    }
+
+    var savingsMonthlyData = chartLabels.map(function(period) {
+        return Number((monthlySavingsMap[period] || 0).toFixed(2));
+    });
+
+    if(savingsCtx) {
+        window.savingsTrendChart = new Chart(savingsCtx, {
+            type: 'bar',
+            data: { labels: chartLabelText, datasets: [{ label: 'Monthly Contribution', data: savingsMonthlyData, backgroundColor: '#10b981', borderRadius: 4 }] },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: {
+                    x: { grid: { color: gc }, ticks: { autoSkip: false, maxRotation: 45, minRotation: 45, font: { size: 10 } } },
+                    y: {
+                        grid: { color: gc },
+                        beginAtZero: true,
+                        ticks: { callback: function(v) { return '{{ current_user.currency }}' + (v >= 1000 ? (v/1000).toFixed(0) + 'k' : v); } }
+                    }
+                }
+            }
+        });
+    }
+
+    // 4. FORECAST INCOME CHART
+    if(forecastIncCtx) {
+        var incTrend = parsedData['month'].trend.slice(-6);
+        var incLabels = incTrend.map(function(m) { return m.label || m.period; });
+        var incData = incTrend.map(function(m) { return m.income; });
+
+        window.forecastIncChart = new Chart(forecastIncCtx, {
+            type: 'line',
+            data: {
+                labels: incLabels,
+                datasets: [{ label: 'Income', data: incData, borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.15)', borderWidth: 2, fill: true, tension: 0.4, pointRadius: 4, pointHoverRadius: 6 }]
+            },
+            options: {
+                responsive: true, maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: {
+                    x: { grid: { display: false } },
+                    y: { grid: { color: gc }, ticks: { maxTicksLimit: 5, callback: function(v) { return (v >= 1000 ? (v/1000).toFixed(0) + 'k' : v); } } }
+                }
+            }
+        });
+    }
+}
+
+window.showAnalyticTab = function(tab, el) {
+    document.querySelectorAll('.swipe-tab').forEach(function(t) { t.classList.remove('active'); });
+    if(el) el.classList.add('active');
+
+    var trendData = parsedData[tab].trend;
+    var catData = parsedData[tab].cats;
+
+    var periodMap = { day: "Today's", week: "This Week's", month: "This Month's", year: "This Year's" };
+    var tt = document.getElementById('trendTitle');
+    if(tt) tt.innerHTML = '<div style="display:flex;align-items:center;gap:6px;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg> ' + periodMap[tab] + ' Trend</div> <span style="font-size:12px;color:var(--muted);font-weight:600;display:block;margin-top:2px;">Excludes Starting Balance for scale</span>';
+
+    if(window.trendChart) {
+        window.trendChart.data.labels = trendData.map(function(m) { return m.label || m.period; });
+        window.trendChart.data.datasets[0].data = trendData.map(function(m) { return m.income; });
+        window.trendChart.data.datasets[1].data = trendData.map(function(m) { return m.expense; });
+        window.trendChart.update();
+    }
+
+    var noCatEl = document.getElementById('noCatData');
+    var insightEl = document.getElementById('catInsight');
+
+    if (catData.length === 0) {
+        noCatEl.style.display = 'block';
+        insightEl.style.display = 'none';
+        if(window.catChart) window.catChart.canvas.style.display = 'none';
+    } else {
+        noCatEl.style.display = 'none';
+        if(window.catChart) {
+            window.catChart.canvas.style.display = 'block';
+            window.catChart.data.labels = catData.map(function(c) {
+                return c.category + ': {{ current_user.currency }}' + c.total.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+            });
+            window.catChart.data.datasets[0].data = catData.map(function(c) { return c.total; });
+            window.catChart.update();
+        }
+
+        var highestCat = catData.reduce(function(max, current) { return (current.total > max.total) ? current : max; }, catData[0]);
+        var totalExp = catData.reduce(function(sum, current) { return sum + current.total; }, 0);
+        var pct = Math.round((highestCat.total / totalExp) * 100);
+
+        insightEl.innerHTML = '<div style="display:flex; gap:8px; align-items:flex-start;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--amber)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0; margin-top:2px;"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg><div><b>Insight:</b> You spent the most on <b>' + highestCat.category + '</b> ({{ current_user.currency }}' + highestCat.total.toLocaleString('en-US', {minimumFractionDigits:2}) + '), making up <b>' + pct + '%</b> of your expenses. Try to minimize spending here!</div></div>';
+        insightEl.style.display = 'block';
+    }
+};
+
+window.setTrendType = function(type) {
+    document.getElementById('btnBar').style.background = type === 'bar' ? 'var(--blue)' : 'transparent';
+    document.getElementById('btnBar').style.color = type === 'bar' ? '#fff' : 'var(--muted)';
+    document.getElementById('btnLine').style.background = type === 'line' ? 'var(--blue)' : 'transparent';
+    document.getElementById('btnLine').style.color = type === 'line' ? '#fff' : 'var(--muted)';
+
+    if(window.trendChart) {
+        window.trendChart.config.type = type;
+        if(type === 'line') {
+            window.trendChart.data.datasets[0].backgroundColor = 'rgba(16,185,129,0.15)';
+            window.trendChart.data.datasets[1].backgroundColor = 'rgba(239,68,68,0.15)';
+            window.trendChart.options.scales.x.offset = false;
+        } else {
+            window.trendChart.data.datasets[0].backgroundColor = '#10b981';
+            window.trendChart.data.datasets[1].backgroundColor = '#ef4444';
+            window.trendChart.options.scales.x.offset = true;
+        }
+        window.trendChart.update();
+    }
+};
+
+window.openSavingsModal = function() {
+    document.getElementById('savingsModal').style.display = 'flex';
+    if(window.savingsTrendChart) { window.savingsTrendChart.resize(); window.savingsTrendChart.update(); }
+};
+window.openSalaryModal = function() {
+    document.getElementById('salaryModal').style.display = 'flex';
+};
+window.openForecastModal = function() {
+    document.getElementById('forecastModal').style.display = 'flex';
+    if(window.forecastIncChart) { window.forecastIncChart.resize(); window.forecastIncChart.update(); }
+};
+
+// 🚨 TINANGGAL NA ANG isAnalyticsInitialized FLAG PARA LAGING GUMUHIT ANG CHART 🚨
+
+function initAnalyticsPage() {
+    parsedData = {
+        day: { trend: JSON.parse(document.getElementById('data-daily').textContent || '[]'), cats: JSON.parse(document.getElementById('cat-day').textContent || '[]') },
+        week: { trend: JSON.parse(document.getElementById('data-weekly').textContent || '[]'), cats: JSON.parse(document.getElementById('cat-week').textContent || '[]') },
+        month: { trend: JSON.parse(document.getElementById('data-monthly').textContent || '[]'), cats: JSON.parse(document.getElementById('cat-month').textContent || '[]') }
+    };
+    rawSalaryRecords = JSON.parse(document.getElementById('raw-salary-data') ? document.getElementById('raw-salary-data').textContent : '[]');
+
+    initCharts();
+    var tabElements = document.querySelectorAll('.swipe-tab');
+    if(tabElements.length >= 3) {
+        window.showAnalyticTab('month', tabElements[2]);
+    }
+    var periodSelect = document.getElementById('salaryPeriodSelect');
+    if (periodSelect) filterSalaryView(periodSelect.value || 'ALL');
+}
+
+// Linisin lahat ng charts bago umalis o mag-cache para fresh canvas palagi
+document.addEventListener("turbo:before-cache", function() {
+    if (window.trendChart instanceof Chart) { window.trendChart.destroy(); }
+    if (window.catChart instanceof Chart) { window.catChart.destroy(); }
+    if (window.savingsTrendChart instanceof Chart) { window.savingsTrendChart.destroy(); }
+    if (window.forecastIncChart instanceof Chart) { window.forecastIncChart.destroy(); }
+});
+
+function confirmDelTx(id) {
+    document.getElementById('realTxDeleteForm').action = '/delete_transaction/' + id;
+    document.getElementById('delTxModal').style.display = 'flex';
+}
+
+function cleanupModals() {
+    var modals = ['savingsModal', 'salaryModal', 'forecastModal', 'savingsHistoryModal', 'salarySheetModal', 'delTxModal'];
+    modals.forEach(function(id) {
+        var el = document.getElementById(id);
+        if(el) el.style.display = 'none';
+    });
+}
+document.addEventListener("turbo:before-visit", cleanupModals);
+
+// Sapilitang papatakbuhin ang charts tuwing papasok sa Analytics
+function triggerAnalytics() {
+    if (!document.getElementById('trendChart')) return;
+
+    // 🚨 ETO ANG PINAKA-UGAT NG BLANKO SA UNANG BUKAS! 🚨
+    // Kapag unang beses binuksan, dina-download pa lang ng browser ang Chart.js kaya nag-e-error ang code.
+    // SOLUSYON: Uulitin ng system ang pag-check bawat 50ms hanggang sa ma-download nang buo ang Chart.js bago niya iguhit.
+    if (typeof Chart === 'undefined') {
+        setTimeout(triggerAnalytics, 50);
+        return;
+    }
+
+    // Kapag ready na at downloaded na ang Chart.js, id-draw na agad
+    initAnalyticsPage();
+}
+
+// Laging i-fire ang trigger sa bawat Turbo load
+document.removeEventListener("turbo:load", triggerAnalytics);
+document.addEventListener("turbo:load", triggerAnalytics);
+
+// Fallback kung manual refresh
+if (!window.Turbo) {
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", triggerAnalytics);
+    } else {
+        triggerAnalytics();
+    }
+}
+</script>
+{% endblock %}

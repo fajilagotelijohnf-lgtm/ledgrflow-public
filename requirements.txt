@@ -1,0 +1,17 @@
+# Pinned to the versions actually running on PythonAnywhere (captured 2026-09-19).
+# Local dev must match these, not whatever pip considers newest: code that works
+# against a newer Flask can fail on the server.
+#
+#   pip3 freeze | grep -iE "^(Flask|Flask-Login|Flask-WTF|Werkzeug|Jinja2|pywebpush|requests|py-vapid|cryptography)=="
+
+Flask==3.0.3
+Flask-Login==0.6.3
+Flask-WTF==1.2.2
+Jinja2==3.1.4
+Werkzeug==3.0.4
+requests==2.32.3
+
+# Web push. pywebpush pulls in http-ece itself.
+pywebpush==2.3.0
+py-vapid==1.9.4
+cryptography==48.0.0

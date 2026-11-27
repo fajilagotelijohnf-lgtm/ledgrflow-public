@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "com.pythonanywhere.financetrackerapp.twa",
+        "sha256_cert_fingerprints": ["82:07:AA:DC:47:4D:7A:6B:9E:C0:C6:9D:A6:3F:A0:83:C4:E9:5C:1B:D8:31:0C:D1:F2:DF:DF:E3:50:32:3C:E8"]
+      }
+    }]
